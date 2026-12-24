@@ -1,11 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
-import { fetchLog, fetchLogs, fetchProfiles, fetchTasks, saveLog, setTaskDone } from '../lib/db'
+import {
+  fetchCounterValues,
+  fetchCounters,
+  fetchLog,
+  fetchLogs,
+  fetchProfiles,
+  fetchTasks,
+  saveLog,
+  setCounterValue,
+  setTaskDone,
+} from '../lib/db'
 import { emptyLog, PRAYERS } from '../lib/types'
-import type { DailyLog, PrayerKey, Profile, Task } from '../lib/types'
+import type { Counter, DailyLog, PrayerKey, Profile, Task } from '../lib/types'
 import { DEFAULT_TZ, addDays, ar, formatDue, minutesInZone, prettyDate, todayStr } from '../lib/date'
 import { getTimings, nextPrayer, prayerSlots } from '../lib/prayerTimes'
+import { ADHAN_STORAGE_KEY, ADHAN_URL } from '../lib/audio'
+import QuranPlayer from '../components/QuranPlayer'
 import type { DayTimings } from '../lib/prayerTimes'
 import Card from '../components/Card'
 import HabitTile from '../components/HabitTile'
@@ -33,6 +45,10 @@ export default function Today() {
   const [tasks, setTasks] = useState<Task[]>([])
   const [profiles, setProfiles] = useState<Profile[]>([])
   const [streakNow, setStreakNow] = useState(0)
+  const [counters, setCounters] = useState<Counter[]>([])
+  const [place, setPlace] = useState('')
+  const [adhanOn, setAdhanOn] = useState(false)
+  const [counterValues, setCounterValues] = useState<Record<string, number>>({})
   const [loadError, setLoadError] = useState<string | null>(null)
 
   const logRef = useRef<DailyLog | null>(null)
@@ -83,14 +99,23 @@ export default function Today() {
 
     ;(async () => {
       try {
-        const [allProfiles, existing, myTasks] = await Promise.all([
+        const [allProfiles, existing, myTasks, myCounters, values] = await Promise.all([
           fetchProfiles(),
           fetchLog(user.id, today),
           fetchTasks().catch(() => [] as Task[]),
+          fetchCounters().catch(() => [] as Counter[]),
+          fetchCounterValues(today).catch(() => [] as { counter_id: string; value: number }[]),
         ])
         if (!alive) return
         setProfiles(allProfiles)
         setTasks(myTasks.filter((task) => !task.done))
+        setCounters(myCounters)
+        setCounterValues(
+          values.reduce<Record<string, number>>((acc, row) => {
+            acc[row.counter_id] = row.value
+            return acc
+          }, {}),
+        )
 
         const mine = allProfiles.find((p) => p.id === user.id)
         setDefaultBook(mine?.current_book ?? '')
@@ -101,10 +126,19 @@ export default function Today() {
         logRef.current = ready
         setLog(ready)
 
-        const city = mine?.city?.trim() || 'Cairo'
-        const country = mine?.country?.trim() || 'Egypt'
-        const method = mine?.method ?? 5
-        const t = await getTimings(city, country, method, today)
+        setPlace(
+          mine?.place_label?.trim() ||
+            [mine?.city?.trim(), mine?.country?.trim()].filter(Boolean).join('، ') ||
+            'القاهرة',
+        )
+        const t = await getTimings({
+          date: today,
+          method: mine?.method ?? 5,
+          city: mine?.city?.trim() || 'Cairo',
+          country: mine?.country?.trim() || 'Egypt',
+          lat: typeof mine?.lat === 'number' ? mine.lat : null,
+          lon: typeof mine?.lon === 'number' ? mine.lon : null,
+        })
         if (!alive) return
         if (t) setTimings(t)
 
@@ -125,6 +159,32 @@ export default function Today() {
     const id = window.setInterval(() => setNowMin(minutesInZone(TZ)), 30000)
     return () => window.clearInterval(id)
   }, [])
+
+  useEffect(() => {
+    setAdhanOn(window.localStorage.getItem(ADHAN_STORAGE_KEY) === '1')
+  }, [])
+
+  // the adhan fires only while a tab is open; a closed app needs server push
+  useEffect(() => {
+    if (!adhanOn || !timings) return
+    const slots = prayerSlots(timings)
+    const id = window.setInterval(() => {
+      const now = minutesInZone(TZ)
+      const hit = slots.find((slot) => slot.minutes === now)
+      if (!hit) return
+      const key = `${today}:${hit.key}`
+      if (window.localStorage.getItem('habit:adhan-fired') === key) return
+      window.localStorage.setItem('habit:adhan-fired', key)
+      const audio = new Audio(ADHAN_URL)
+      void audio.play().catch(() => {
+        /* autoplay blocked until the user interacts with the page */
+      })
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification(`وقت ${hit.label}`, { body: `${hit.clock} · ${place}`, tag: key })
+      }
+    }, 20000)
+    return () => window.clearInterval(id)
+  }, [adhanOn, timings, today, place])
 
   useEffect(() => {
     return () => {
@@ -154,6 +214,14 @@ export default function Today() {
     if (!task.assignee) return 'الاتنين'
     if (task.assignee === user?.id) return 'أنا'
     return partner?.display_name?.trim() || 'صاحبك'
+  }
+
+  function updateCounter(counter: Counter, value: number) {
+    setCounterValues((prev) => ({ ...prev, [counter.id]: value }))
+    if (!user) return
+    void setCounterValue(counter.id, user.id, today, value).catch(() => {
+      /* keep the number on screen; the next change retries the save */
+    })
   }
 
   async function complete(task: Task) {
@@ -193,7 +261,15 @@ export default function Today() {
       <Card className="mb-6 px-4 pb-4 pt-5">
         <PrayerRing slots={slots} checked={checked} nowMin={nowMin} next={next} />
 
-        <div className="mt-5 grid grid-cols-5 gap-1.5">
+        <p className="mt-4 flex items-center justify-center gap-1.5 text-[10px] text-muted">
+          <Icon name="pin" className="h-3 w-3" />
+          {place}
+          <Link to="/settings" className="text-gold/80 underline decoration-line underline-offset-2">
+            غيّر
+          </Link>
+        </p>
+
+        <div className="mt-3 grid grid-cols-5 gap-1.5">
           {PRAYERS.map((prayer) => {
             const slot = slots.find((s) => s.key === prayer.key)
             const done = checked[prayer.key]
@@ -319,6 +395,9 @@ export default function Today() {
             />
           </div>
         </div>
+        <div className="mt-2.5">
+          <QuranPlayer />
+        </div>
       </Section>
 
       <Section title="الوقت">
@@ -347,6 +426,24 @@ export default function Today() {
           </div>
         </div>
       </Section>
+
+      {counters.length > 0 ? (
+        <Section title="عدادات اليوم">
+          <div className="grid grid-cols-2 gap-2.5">
+            {counters.map((counter) => (
+              <NumberTile
+                key={counter.id}
+                label={counter.label}
+                icon="spark"
+                unit={counter.unit ?? undefined}
+                step={counter.step}
+                value={counterValues[counter.id] ?? 0}
+                onChange={(value) => updateCounter(counter, value)}
+              />
+            ))}
+          </div>
+        </Section>
+      ) : null}
 
       <Section title="ملاحظة">
         <Card className="px-4 py-3">

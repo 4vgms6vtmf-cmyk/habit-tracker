@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../lib/auth'
-import { fetchProfiles, updateProfile } from '../lib/db'
-import type { Profile } from '../lib/types'
+import { createCounter, deleteCounter, fetchCounters, fetchProfiles, updateProfile } from '../lib/db'
+import type { Counter, Profile } from '../lib/types'
 import Card from '../components/Card'
+import Icon from '../components/Icon'
+import { ADHAN_STORAGE_KEY, ADHAN_URL } from '../lib/audio'
 import Section from '../components/Section'
 
 const METHODS: { value: number; label: string }[] = [
@@ -20,6 +22,18 @@ export default function Settings() {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [partner, setPartner] = useState<Profile | null>(null)
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const [counters, setCounters] = useState<Counter[]>([])
+  const [newLabel, setNewLabel] = useState('')
+  const [newUnit, setNewUnit] = useState('')
+  const [counterBusy, setCounterBusy] = useState(false)
+  const [counterError, setCounterError] = useState<string | null>(null)
+  const [placeQuery, setPlaceQuery] = useState('')
+  const [places, setPlaces] = useState<
+    { label: string; city: string; country: string; lat: number; lon: number }[]
+  >([])
+  const [locBusy, setLocBusy] = useState(false)
+  const [locMsg, setLocMsg] = useState<string | null>(null)
+  const [adhanOn, setAdhanOn] = useState(false)
 
   useEffect(() => {
     if (!user) return
@@ -39,6 +53,9 @@ export default function Settings() {
             method: 5,
             current_book: '',
             partner_id: null,
+            lat: null,
+            lon: null,
+            place_label: null,
           },
         )
       })
@@ -49,6 +66,187 @@ export default function Settings() {
       alive = false
     }
   }, [user])
+
+  useEffect(() => {
+    if (!user) return
+    let alive = true
+    fetchCounters()
+      .then((list) => {
+        if (alive) setCounters(list)
+      })
+      .catch(() => {
+        /* the counters migration may not be applied yet */
+      })
+    return () => {
+      alive = false
+    }
+  }, [user])
+
+  async function addCounter() {
+    if (!profile || !newLabel.trim()) return
+    if (counters.length >= 6) {
+      setCounterError('٦ عدادات كفاية للبداية.')
+      return
+    }
+    setCounterBusy(true)
+    setCounterError(null)
+    try {
+      await createCounter({
+        user_id: profile.id,
+        label: newLabel.trim(),
+        unit: newUnit.trim() || null,
+        step: 1,
+        position: counters.length,
+      })
+      setNewLabel('')
+      setNewUnit('')
+      setCounters(await fetchCounters())
+    } catch (err) {
+      setCounterError(err instanceof Error ? err.message : 'مش قادر أضيف العداد')
+    } finally {
+      setCounterBusy(false)
+    }
+  }
+
+  async function removeCounter(id: string) {
+    setCounters((prev) => prev.filter((counter) => counter.id !== id))
+    try {
+      await deleteCounter(id)
+    } catch {
+      setCounters(await fetchCounters())
+    }
+  }
+
+  useEffect(() => {
+    setAdhanOn(window.localStorage.getItem(ADHAN_STORAGE_KEY) === '1')
+  }, [])
+
+  async function applyPlace(place: {
+    city: string
+    country: string
+    lat: number
+    lon: number
+    label: string
+  }) {
+    if (!profile) return
+    setProfile({
+      ...profile,
+      city: place.city,
+      country: place.country,
+      lat: place.lat,
+      lon: place.lon,
+      place_label: place.label,
+    })
+    try {
+      await updateProfile(profile.id, {
+        city: place.city,
+        country: place.country,
+        lat: place.lat,
+        lon: place.lon,
+        place_label: place.label,
+      })
+      setLocMsg('اتحفظ ✓')
+    } catch {
+      setLocMsg('مش قادر أحفظ الموقع')
+    }
+  }
+
+  function useMyLocation() {
+    if (!navigator.geolocation) {
+      setLocMsg('المتصفح ده مش بيدعم تحديد الموقع')
+      return
+    }
+    setLocBusy(true)
+    setLocMsg(null)
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const { latitude, longitude } = position.coords
+        void (async () => {
+          try {
+            const res = await fetch(
+              `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=ar`,
+            )
+            const data = (await res.json()) as {
+              city?: string
+              locality?: string
+              principalSubdivision?: string
+              countryName?: string
+            }
+            const city = data.city || data.locality || data.principalSubdivision || 'موقعي'
+            const country = data.countryName || ''
+            const label = [city, data.principalSubdivision, country].filter(Boolean).join('، ')
+            await applyPlace({ city, country, lat: latitude, lon: longitude, label })
+          } catch {
+            await applyPlace({
+              city: profile?.city || 'Cairo',
+              country: profile?.country || 'Egypt',
+              lat: latitude,
+              lon: longitude,
+              label: 'موقعي',
+            })
+          } finally {
+            setLocBusy(false)
+          }
+        })()
+      },
+      () => {
+        setLocBusy(false)
+        setLocMsg('ماخدتش إذن الموقع. تقدر تكتب اسم المدينة تحت.')
+      },
+      { enableHighAccuracy: false, timeout: 10000 },
+    )
+  }
+
+  async function searchCity() {
+    const query = placeQuery.trim()
+    if (!query) return
+    setLocBusy(true)
+    setLocMsg(null)
+    setPlaces([])
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=ar&q=${encodeURIComponent(query)}`,
+      )
+      const data = (await res.json()) as {
+        display_name: string
+        lat: string
+        lon: string
+        address?: { city?: string; town?: string; state?: string; country?: string }
+      }[]
+      setPlaces(
+        data.map((row) => ({
+          label: row.display_name.split(',').slice(0, 3).join('، '),
+          city: row.address?.city || row.address?.town || row.address?.state || query,
+          country: row.address?.country || '',
+          lat: Number(row.lat),
+          lon: Number(row.lon),
+        })),
+      )
+      if (data.length === 0) setLocMsg('مفيش نتايج، جرّب اسم تاني')
+    } catch {
+      setLocMsg('مش قادر أدوّر دلوقتي')
+    } finally {
+      setLocBusy(false)
+    }
+  }
+
+  async function toggleAdhan() {
+    const next = !adhanOn
+    setAdhanOn(next)
+    window.localStorage.setItem(ADHAN_STORAGE_KEY, next ? '1' : '0')
+    if (next && 'Notification' in window && Notification.permission === 'default') {
+      try {
+        await Notification.requestPermission()
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  function testAdhan() {
+    const audio = new Audio(ADHAN_URL)
+    void audio.play().catch(() => setLocMsg('المتصفح منع التشغيل، جرّب تضغط تاني'))
+  }
 
   async function save() {
     if (!profile) return
@@ -150,6 +348,189 @@ export default function Settings() {
               </button>
               {status === 'saved' ? <p className="text-[11px] text-mint">اتحفظ</p> : null}
               {status === 'error' ? <p className="text-[11px] text-rose">مش قادر يحفظ</p> : null}
+            </Card>
+          </Section>
+
+          <Section title="الموقع">
+            <Card className="p-4">
+              <p className="text-[10.5px] text-muted">بنتحسب عليه مواعيد الصلاة</p>
+              <p className="mt-1 text-[13px] text-cream">
+                {profile.place_label || [profile.city, profile.country].filter(Boolean).join('، ')}
+              </p>
+              {typeof profile.lat === 'number' && typeof profile.lon === 'number' ? (
+                <p dir="ltr" className="mt-0.5 text-left text-[10px] text-muted/70">
+                  {profile.lat.toFixed(4)}, {profile.lon.toFixed(4)}
+                </p>
+              ) : null}
+
+              <button
+                type="button"
+                onClick={useMyLocation}
+                disabled={locBusy}
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-full border border-line py-2.5 text-[12px] text-cream disabled:opacity-50"
+              >
+                <Icon name="pin" className="h-4 w-4" />
+                {locBusy ? 'بيجيب الموقع…' : 'استخدم موقعي الحالي'}
+              </button>
+
+              <div className="mt-2 flex gap-2">
+                <input
+                  type="text"
+                  value={placeQuery}
+                  onChange={(e) => setPlaceQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void searchCity()
+                  }}
+                  placeholder="أو دوّر على مدينة"
+                  className="field flex-1"
+                />
+                <button
+                  type="button"
+                  onClick={() => void searchCity()}
+                  className="rounded-2xl border border-line px-4 text-[11px] text-cream"
+                >
+                  دوّر
+                </button>
+              </div>
+
+              {places.length > 0 ? (
+                <div className="mt-2 divide-y divide-line rounded-2xl border border-line">
+                  {places.map((place) => (
+                    <button
+                      key={`${place.lat},${place.lon}`}
+                      type="button"
+                      onClick={() => void applyPlace(place)}
+                      className="block w-full px-3 py-2 text-right text-[11.5px] text-cream active:bg-white/[0.03]"
+                    >
+                      {place.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+
+              {locMsg ? <p className="mt-2 text-[10.5px] text-muted">{locMsg}</p> : null}
+            </Card>
+          </Section>
+
+          <Section title="الأذان">
+            <Card className="p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[12.5px] text-cream">تشغيل الأذان وقت الصلاة</p>
+                  <p className="mt-1 text-[10.5px] leading-5 text-muted">
+                    بيشتغل والتطبيق مفتوح في تاب، ومعاه إشعار لو الإشعارات مسموحة. لما التطبيق يكون مقفول
+                    خالص مفيش صوت — ده محتاج سيرفر يبعت push، وده مش معمول دلوقتي.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void toggleAdhan()}
+                  aria-pressed={adhanOn}
+                  aria-label="تشغيل الأذان"
+                  className={`relative mt-1 h-7 w-12 shrink-0 rounded-full transition-colors ${
+                    adhanOn ? 'bg-gold' : 'bg-white/10'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-1 h-5 w-5 rounded-full bg-ink transition-all ${
+                      adhanOn ? 'right-6' : 'right-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={testAdhan}
+                className="mt-3 w-full rounded-full border border-line py-2 text-[11px] text-muted"
+              >
+                جرّب الصوت
+              </button>
+
+              {'Notification' in window && Notification.permission !== 'granted' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void Notification.requestPermission()
+                  }}
+                  className="mt-2 w-full rounded-full border border-line py-2 text-[11px] text-muted"
+                >
+                  اسمح بالإشعارات
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if ('Notification' in window && Notification.permission === 'granted') {
+                      new Notification('إشعار تجريبي', { body: 'كده الإشعارات شغالة' })
+                    }
+                  }}
+                  className="mt-2 w-full rounded-full border border-line py-2 text-[11px] text-muted"
+                >
+                  جرّب إشعار
+                </button>
+              )}
+
+              <p className="mt-3 text-[10px] leading-5 text-muted/80">
+                عايز تضيفه على الشاشة الرئيسية؟ من سفاري: زر المشاركة ← «إضافة إلى الشاشة الرئيسية».
+                كده بيفتح زي تطبيق، والإشعارات بتشتغل أحسن.
+              </p>
+            </Card>
+          </Section>
+
+          <Section title="عداداتك">
+            <Card className="p-4">
+              {counters.length === 0 ? (
+                <p className="text-[11.5px] leading-6 text-muted">
+                  ضيف عداد لأي حاجة بتحب تعدّها كل يوم: صفحات، دقايق، تمارين، أذكار. بيرجع صفر كل يوم،
+                  والقيم القديمة بتتحفظ في التاريخ.
+                </p>
+              ) : (
+                <div className="mb-3 divide-y divide-line">
+                  {counters.map((counter) => (
+                    <div key={counter.id} className="flex items-center justify-between py-2.5">
+                      <span className="text-[12.5px] text-cream">
+                        {counter.label}
+                        {counter.unit ? <span className="text-muted"> · {counter.unit}</span> : null}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void removeCounter(counter.id)}
+                        aria-label={`امسح ${counter.label}`}
+                        className="text-muted/40 active:text-rose"
+                      >
+                        <Icon name="trash" className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newLabel}
+                  onChange={(e) => setNewLabel(e.target.value)}
+                  placeholder="اسم العداد"
+                  className="field flex-1"
+                />
+                <input
+                  type="text"
+                  value={newUnit}
+                  onChange={(e) => setNewUnit(e.target.value)}
+                  placeholder="الوحدة"
+                  className="field w-24"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => void addCounter()}
+                disabled={counterBusy || !newLabel.trim()}
+                className="mt-2 w-full rounded-full border border-line py-2.5 text-[12px] text-cream disabled:opacity-40"
+              >
+                {counterBusy ? 'بيضيف…' : 'ضيف عداد'}
+              </button>
+              {counterError ? <p className="mt-2 text-[11px] text-rose">{counterError}</p> : null}
             </Card>
           </Section>
 

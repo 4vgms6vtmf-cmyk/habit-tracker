@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import type { DailyLog, Profile, Task } from './types'
+import type { Counter, CounterValue, DailyLog, Profile, Task } from './types'
 import { inviteError, withDetail } from './errors'
 
 function client() {
@@ -61,7 +61,7 @@ export async function saveLog(log: DailyLog): Promise<void> {
 export async function fetchProfiles(): Promise<Profile[]> {
   const withPartner = await client()
     .from('profiles')
-    .select('id, display_name, city, country, method, current_book, partner_id')
+    .select('id, display_name, city, country, method, current_book, partner_id, lat, lon, place_label')
   if (!withPartner.error) return (withPartner.data ?? []) as Profile[]
 
   // the pairing column is added by the invites migration; keep working without it
@@ -70,7 +70,9 @@ export async function fetchProfiles(): Promise<Profile[]> {
     .from('profiles')
     .select('id, display_name, city, country, method, current_book')
   if (plain.error) throw plain.error
-  return ((plain.data ?? []) as Omit<Profile, 'partner_id'>[]).map((row) => ({ ...row, partner_id: null }))
+  return ((plain.data ?? []) as Omit<Profile, 'partner_id' | 'lat' | 'lon' | 'place_label'>[]).map(
+    (row) => ({ ...row, partner_id: null, lat: null, lon: null, place_label: null }),
+  )
 }
 
 export async function ensureProfile(id: string, email: string | null | undefined): Promise<void> {
@@ -141,6 +143,7 @@ export async function createTask(input: {
   due_date: string | null
   assignee: string | null
   created_by: string
+  is_private: boolean
 }): Promise<void> {
   const { error } = await client().from('tasks').insert(input)
   if (error) throw error
@@ -156,5 +159,63 @@ export async function setTaskDone(id: string, done: boolean): Promise<void> {
 
 export async function deleteTask(id: string): Promise<void> {
   const { error } = await client().from('tasks').delete().eq('id', id)
+  if (error) throw error
+}
+
+/* ---------------- counters ---------------- */
+
+export async function fetchCounters(): Promise<Counter[]> {
+  const { data, error } = await client()
+    .from('counters')
+    .select('id, user_id, label, unit, step, position, archived')
+    .eq('archived', false)
+    .order('position', { ascending: true })
+  if (error) {
+    if (missing(error)) return []
+    throw error
+  }
+  return (data ?? []) as Counter[]
+}
+
+export async function createCounter(input: {
+  user_id: string
+  label: string
+  unit: string | null
+  step: number
+  position: number
+}): Promise<void> {
+  const { error } = await client().from('counters').insert(input)
+  if (error) throw error
+}
+
+export async function deleteCounter(id: string): Promise<void> {
+  const { error } = await client().from('counters').delete().eq('id', id)
+  if (error) throw error
+}
+
+export async function fetchCounterValues(date: string): Promise<CounterValue[]> {
+  const { data, error } = await client()
+    .from('counter_values')
+    .select('counter_id, log_date, value')
+    .eq('log_date', date)
+  if (error) {
+    if (missing(error)) return []
+    throw error
+  }
+  return (data ?? []) as CounterValue[]
+}
+
+export async function setCounterValue(
+  counterId: string,
+  userId: string,
+  date: string,
+  value: number,
+): Promise<void> {
+  const { error } = await client()
+    .from('counter_values')
+    .upsert(
+      { counter_id: counterId, user_id: userId, log_date: date, value, updated_at: new Date().toISOString() },
+      { onConflict: 'counter_id,log_date' },
+    )
   if (error) throw error
 }

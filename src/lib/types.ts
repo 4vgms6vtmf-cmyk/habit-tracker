@@ -37,6 +37,9 @@ export type Profile = {
   method: number | null
   current_book: string | null
   partner_id: string | null
+  lat: number | null
+  lon: number | null
+  place_label: string | null
 }
 
 export type Assignee = 'me' | 'friend' | 'both'
@@ -50,6 +53,7 @@ export type Task = {
   done: boolean
   done_at: string | null
   created_at: string
+  is_private: boolean
 }
 
 export function emptyLog(userId: string, date: string): DailyLog {
@@ -70,4 +74,19 @@ export function emptyLog(userId: string, date: string): DailyLog {
     play_minutes: 0,
     note: null,
   }
+}
+
+export type Counter = {
+  id: string
+  user_id: string
+  label: string
+  unit: string | null
+  step: number
+  position: number
+}
+
+export type CounterValue = {
+  counter_id: string
+  log_date: string
+  value: number
 }

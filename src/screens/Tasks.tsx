@@ -20,6 +20,7 @@ export default function Tasks() {
   const [title, setTitle] = useState('')
   const [due, setDue] = useState('')
   const [assignee, setAssignee] = useState<Assignee>('both')
+  const [isPrivate, setIsPrivate] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -64,9 +65,16 @@ export default function Tasks() {
     setError(null)
     try {
       const target = assignee === 'me' ? user.id : assignee === 'friend' ? partner?.id ?? null : null
-      await createTask({ title: title.trim(), due_date: due || null, assignee: target, created_by: user.id })
+      await createTask({
+        title: title.trim(),
+        due_date: due || null,
+        assignee: isPrivate ? user.id : target,
+        created_by: user.id,
+        is_private: isPrivate,
+      })
       setTitle('')
       setDue('')
+      setIsPrivate(false)
       setTasks(await fetchTasks())
     } catch (err) {
       setError(err instanceof Error ? err.message : 'مش قادر أضيف المهمة')
@@ -148,7 +156,10 @@ export default function Tasks() {
           <Segmented
             label="مين المسؤول"
             value={assignee}
-            onChange={setAssignee}
+            onChange={(next) => {
+              setAssignee(next)
+              if (next === 'both') setIsPrivate(false)
+            }}
             options={[
               { value: 'me', label: 'أنا' },
               { value: 'friend', label: partnerName },
@@ -156,6 +167,25 @@ export default function Tasks() {
             ]}
           />
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setIsPrivate((prev) => !prev)
+            if (!isPrivate) setAssignee('me')
+          }}
+          aria-pressed={isPrivate}
+          disabled={assignee === 'both'}
+          className={`mt-2 flex w-full items-center justify-between rounded-2xl border px-3 py-2 text-[11px] transition-colors disabled:opacity-40 ${
+            isPrivate ? 'border-gold/40 bg-gold/[0.08] text-gold' : 'border-line text-muted'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <Icon name="lock" className="h-3.5 w-3.5" />
+            خاصة بيا — صاحبك مش هيشوفها
+          </span>
+          <span className={`h-1.5 w-1.5 rounded-full ${isPrivate ? 'bg-gold' : 'bg-white/15'}`} />
+        </button>
       </Card>
 
       {error ? <p className="mb-4 px-1 text-[12px] text-rose">{error}</p> : null}
@@ -170,7 +200,7 @@ export default function Tasks() {
                 key={task.id}
                 title={task.title}
                 done={false}
-                meta={[labelFor(task), task.due_date ? formatDue(task.due_date, today) : ''].filter(Boolean)}
+                meta={[labelFor(task), task.due_date ? formatDue(task.due_date, today) : '', task.is_private ? 'خاصة' : ''].filter(Boolean)}
                 overdue={Boolean(task.due_date && task.due_date < today)}
                 onToggle={() => void toggle(task)}
                 onDelete={() => void remove(task)}
@@ -188,7 +218,7 @@ export default function Tasks() {
                 key={task.id}
                 title={task.title}
                 done={false}
-                meta={[labelFor(task), task.due_date ? formatDue(task.due_date, today) : ''].filter(Boolean)}
+                meta={[labelFor(task), task.due_date ? formatDue(task.due_date, today) : '', task.is_private ? 'خاصة' : ''].filter(Boolean)}
                 onToggle={() => void toggle(task)}
                 onDelete={() => void remove(task)}
               />

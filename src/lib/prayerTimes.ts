@@ -13,8 +13,24 @@ export type DayTimings = {
 
 const CACHE_PREFIX = 'habit:prayer:v1:'
 
-function cacheKey(city: string, country: string, method: number, date: string): string {
-  return `${CACHE_PREFIX}${city.trim().toLowerCase()}|${country.trim().toLowerCase()}|${method}|${date}`
+export type TimingsQuery = {
+  date: string
+  method: number
+  city?: string
+  country?: string
+  lat?: number | null
+  lon?: number | null
+}
+
+function placeKey(q: TimingsQuery): string {
+  if (typeof q.lat === 'number' && typeof q.lon === 'number') {
+    return `geo:${q.lat.toFixed(3)},${q.lon.toFixed(3)}`
+  }
+  return `${(q.city ?? '').trim().toLowerCase()}|${(q.country ?? '').trim().toLowerCase()}`
+}
+
+function cacheKey(q: TimingsQuery): string {
+  return `${CACHE_PREFIX}${placeKey(q)}|${q.method}|${q.date}`
 }
 
 function ddmmyyyy(iso: string): string {
@@ -28,36 +44,27 @@ export function parseClock(raw: string): number {
   return Number(match[1]) * 60 + Number(match[2])
 }
 
-export function readCachedTimings(
-  city: string,
-  country: string,
-  method: number,
-  date: string,
-): DayTimings | null {
+export function readCachedTimings(q: TimingsQuery): DayTimings | null {
   try {
-    const raw = localStorage.getItem(cacheKey(city, country, method, date))
+    const raw = localStorage.getItem(cacheKey(q))
     if (!raw) return null
     const parsed = JSON.parse(raw) as DayTimings
-    if (!parsed || parsed.date !== date || !parsed.minutes) return null
+    if (!parsed || parsed.date !== q.date || !parsed.minutes) return null
     return parsed
   } catch {
     return null
   }
 }
 
-export async function fetchTimings(
-  city: string,
-  country: string,
-  method: number,
-  date: string,
-): Promise<DayTimings> {
-  const params = new URLSearchParams({
-    city,
-    country,
-    method: String(method),
-    date: ddmmyyyy(date),
-  })
-  const res = await fetch(`https://api.aladhan.com/v1/timingsByCity?${params.toString()}`)
+export async function fetchTimings(q: TimingsQuery): Promise<DayTimings> {
+  const hasCoords = typeof q.lat === 'number' && typeof q.lon === 'number'
+  const params = new URLSearchParams({ method: String(q.method), date: ddmmyyyy(q.date) })
+  const url = hasCoords
+    ? `https://api.aladhan.com/v1/timings/${ddmmyyyy(q.date)}?${params.toString()}&latitude=${q.lat}&longitude=${q.lon}`
+    : `https://api.aladhan.com/v1/timingsByCity?${params.toString()}&city=${encodeURIComponent(
+        q.city ?? 'Cairo',
+      )}&country=${encodeURIComponent(q.country ?? 'Egypt')}`
+  const res = await fetch(url)
   if (!res.ok) throw new Error(`Aladhan ${res.status}`)
   const json = (await res.json()) as {
     code: number
@@ -81,30 +88,25 @@ export async function fetchTimings(
   if (Object.keys(minutes).length === 0) throw new Error('Aladhan: no timings')
 
   const result: DayTimings = {
-    date,
+    date: q.date,
     timezone: json.data.meta?.timezone ?? 'Africa/Cairo',
     minutes,
     clock,
     fetchedAt: Date.now(),
   }
   try {
-    localStorage.setItem(cacheKey(city, country, method, date), JSON.stringify(result))
+    localStorage.setItem(cacheKey(q), JSON.stringify(result))
   } catch {
     /* storage full or blocked: ignore, we still have the data */
   }
   return result
 }
 
-export async function getTimings(
-  city: string,
-  country: string,
-  method: number,
-  date: string,
-): Promise<DayTimings | null> {
-  const cached = readCachedTimings(city, country, method, date)
+export async function getTimings(q: TimingsQuery): Promise<DayTimings | null> {
+  const cached = readCachedTimings(q)
   if (cached) return cached
   try {
-    return await fetchTimings(city, country, method, date)
+    return await fetchTimings(q)
   } catch {
     return null
   }
