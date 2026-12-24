@@ -168,9 +168,11 @@ export default function Today() {
   useEffect(() => {
     if (!adhanOn || !timings) return
     const slots = prayerSlots(timings)
-    const id = window.setInterval(() => {
+    // browsers slow timers down in a background tab, so don't depend on hitting
+    // the exact minute: anything up to 10 minutes late still rings, once.
+    const check = () => {
       const now = minutesInZone(TZ)
-      const hit = slots.find((slot) => slot.minutes === now)
+      const hit = slots.find((slot) => now >= slot.minutes && now - slot.minutes <= 10)
       if (!hit) return
       const key = `${today}:${hit.key}`
       if (window.localStorage.getItem('habit:adhan-fired') === key) return
@@ -182,8 +184,17 @@ export default function Today() {
       if ('Notification' in window && Notification.permission === 'granted') {
         new Notification(`وقت ${hit.label}`, { body: `${hit.clock} · ${place}`, tag: key })
       }
-    }, 20000)
-    return () => window.clearInterval(id)
+    }
+    check()
+    const id = window.setInterval(check, 20000)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') check()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [adhanOn, timings, today, place])
 
   useEffect(() => {
