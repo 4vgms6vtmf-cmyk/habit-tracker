@@ -6,11 +6,13 @@ export default function InviteCard({
   link,
   busy,
   error,
+  detail,
   onCreate,
 }: {
   link: string | null
   busy: boolean
   error: string | null
+  detail?: string | null
   onCreate: () => void
 }) {
   const [copied, setCopied] = useState(false)
@@ -74,7 +76,16 @@ export default function InviteCard({
         </button>
       )}
 
-      {error ? <p className="mt-3 text-[12px] text-rose">{error}</p> : null}
+      {error ? (
+        <div className="mt-3">
+          <p className="text-[12px] text-rose">{error}</p>
+          {detail ? (
+            <p dir="ltr" className="mt-1 break-words text-left text-[9.5px] leading-4 text-muted/70">
+              {detail}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </Card>
   )
 }

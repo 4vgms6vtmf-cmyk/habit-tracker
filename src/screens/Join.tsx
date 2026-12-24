@@ -5,16 +5,6 @@ import { claimInvite } from '../lib/db'
 import Login from './Login'
 import Icon from '../components/Icon'
 
-function messageFor(raw: string): string {
-  const text = raw.toLowerCase()
-  if (text.includes('invalid_invite')) return 'اللينك مش صح أو خلص.'
-  if (text.includes('invite_used')) return 'اللينك ده اتستخدم قبل كده.'
-  if (text.includes('own_invite')) return 'ده لينكك إنت. ابعته لصاحبك.'
-  if (text.includes('already_linked')) return 'إنت مربوط بشخص تاني بالفعل.'
-  if (text.includes('host_already_linked')) return 'صاحب الدعوة مربوط بشخص تاني.'
-  return 'مش قادر أكمّل الدعوة. جرّب تاني.'
-}
-
 export default function Join() {
   const { code } = useParams<{ code: string }>()
   const { user, loading } = useAuth()
@@ -31,7 +21,7 @@ export default function Join() {
       })
       .catch((err) => {
         if (!alive) return
-        setError(messageFor(err instanceof Error ? err.message : ''))
+        setError(err instanceof Error ? err.message : 'مش قادر أكمّل الدعوة. جرّب تاني.')
         setState('error')
       })
     return () => {

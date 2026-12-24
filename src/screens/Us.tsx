@@ -26,6 +26,7 @@ export default function Us() {
   const [link, setLink] = useState<string | null>(null)
   const [inviteBusy, setInviteBusy] = useState(false)
   const [inviteError, setInviteError] = useState<string | null>(null)
+  const [inviteDetail, setInviteDetail] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -63,11 +64,13 @@ export default function Us() {
   async function makeInvite() {
     setInviteBusy(true)
     setInviteError(null)
+    setInviteDetail(null)
     try {
       const code = await createInvite()
       setLink(buildLink(code))
     } catch (err) {
       setInviteError(err instanceof Error ? err.message : 'مش قادر أعمل لينك')
+      setInviteDetail(err instanceof Error ? (err as Error & { detail?: string }).detail ?? null : null)
     } finally {
       setInviteBusy(false)
     }
@@ -83,7 +86,13 @@ export default function Us() {
           <h1 className="font-display text-[27px] leading-none text-cream">إحنا</h1>
           <p className="mt-2 text-[11px] text-muted">{prettyDate(today)}</p>
         </header>
-        <InviteCard link={link} busy={inviteBusy} error={inviteError} onCreate={() => void makeInvite()} />
+        <InviteCard
+          link={link}
+          busy={inviteBusy}
+          error={inviteError}
+          detail={inviteDetail}
+          onCreate={() => void makeInvite()}
+        />
         <p className="mt-4 px-1 text-[11px] leading-6 text-muted">
           لما صاحبك يدخل من اللينك، هيظهر هنا جنبك: مين صلى إيه، مين راح الجيم، ومين قرأ أكتر.
         </p>

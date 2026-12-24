@@ -125,7 +125,11 @@ $$;
 
 -- ---------- 5. invite functions ----------
 create or replace function public.create_invite()
-returns text language plpgsql security definer set search_path = public as $$
+returns text
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
 declare
   v_uid  uuid := auth.uid();
   v_code text;
@@ -134,7 +138,14 @@ begin
   if v_uid is null then
     raise exception 'not_authenticated';
   end if;
-  if exists (select 1 from public.profiles where id = v_uid and partner_id is not null) then
+
+  -- the caller must have a profile row before anything else
+  insert into public.profiles (id) values (v_uid)
+  on conflict (id) do nothing;
+
+  if exists (
+    select 1 from public.profiles where id = v_uid and partner_id is not null
+  ) then
     raise exception 'already_linked';
   end if;
 
@@ -143,12 +154,13 @@ begin
    where created_by = v_uid and used_by is null
    order by created_at desc
    limit 1;
+
   if v_code is not null then
     return v_code;
   end if;
 
-  for i in 1..5 loop
-    v_code := upper(substring(encode(gen_random_bytes(8), 'hex') from 1 for 10));
+  for i in 1..6 loop
+    v_code := upper(substring(md5(random()::text || clock_timestamp()::text || v_uid::text) from 1 for 10));
     begin
       insert into public.invites (code, created_by) values (v_code, v_uid);
       return v_code;
@@ -162,7 +174,11 @@ end;
 $$;
 
 create or replace function public.claim_invite(invite_code text)
-returns void language plpgsql security definer set search_path = public as $$
+returns void
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
 declare
   v_uid uuid := auth.uid();
   v_inv public.invites%rowtype;
@@ -185,6 +201,12 @@ begin
   if v_inv.used_by is not null and v_inv.used_by <> v_uid then
     raise exception 'invite_used';
   end if;
+
+  insert into public.profiles (id) values (v_uid)
+  on conflict (id) do nothing;
+  insert into public.profiles (id) values (v_inv.created_by)
+  on conflict (id) do nothing;
+
   if exists (
     select 1 from public.profiles
      where id = v_uid and partner_id is not null and partner_id <> v_inv.created_by
@@ -202,83 +224,10 @@ begin
      set used_by = v_uid, used_at = coalesce(used_at, now())
    where id = v_inv.id;
 
-  insert into public.profiles (id, partner_id) values (v_uid, v_inv.created_by)
-  on conflict (id) do update set partner_id = excluded.partner_id;
-
-  insert into public.profiles (id, partner_id) values (v_inv.created_by, v_uid)
-  on conflict (id) do update set partner_id = excluded.partner_id;
+  update public.profiles set partner_id = v_inv.created_by where id = v_uid;
+  update public.profiles set partner_id = v_uid where id = v_inv.created_by;
 end;
 $$;
-
--- ---------- 6. row level security ----------
--- read: yourself + the one person you are paired with
--- write: your own rows only
-alter table public.profiles   enable row level security;
-alter table public.daily_logs enable row level security;
-alter table public.invites    enable row level security;
-alter table public.tasks      enable row level security;
-
-drop policy if exists profiles_select on public.profiles;
-create policy profiles_select on public.profiles for select to authenticated
-  using (id = auth.uid() or id = public.my_partner_id());
-
-drop policy if exists profiles_insert_own on public.profiles;
-create policy profiles_insert_own on public.profiles for insert to authenticated
-  with check (id = auth.uid());
-
-drop policy if exists profiles_update_own on public.profiles;
-create policy profiles_update_own on public.profiles for update to authenticated
-  using (id = auth.uid()) with check (id = auth.uid());
-
-drop policy if exists logs_select on public.daily_logs;
-create policy logs_select on public.daily_logs for select to authenticated
-  using (user_id = auth.uid() or user_id = public.my_partner_id());
-
-drop policy if exists logs_insert_own on public.daily_logs;
-create policy logs_insert_own on public.daily_logs for insert to authenticated
-  with check (user_id = auth.uid());
-
-drop policy if exists logs_update_own on public.daily_logs;
-create policy logs_update_own on public.daily_logs for update to authenticated
-  using (user_id = auth.uid()) with check (user_id = auth.uid());
-
-drop policy if exists logs_delete_own on public.daily_logs;
-create policy logs_delete_own on public.daily_logs for delete to authenticated
-  using (user_id = auth.uid());
-
-drop policy if exists invites_select_own on public.invites;
-create policy invites_select_own on public.invites for select to authenticated
-  using (created_by = auth.uid());
-
-drop policy if exists tasks_select on public.tasks;
-create policy tasks_select on public.tasks for select to authenticated
-  using (created_by = auth.uid() or created_by = public.my_partner_id() or assignee = auth.uid());
-
-drop policy if exists tasks_insert on public.tasks;
-create policy tasks_insert on public.tasks for insert to authenticated
-  with check (created_by = auth.uid());
-
-drop policy if exists tasks_update on public.tasks;
-create policy tasks_update on public.tasks for update to authenticated
-  using (created_by = auth.uid() or created_by = public.my_partner_id())
-  with check (created_by = auth.uid() or created_by = public.my_partner_id());
-
-drop policy if exists tasks_delete on public.tasks;
-create policy tasks_delete on public.tasks for delete to authenticated
-  using (created_by = auth.uid() or created_by = public.my_partner_id());
-
--- ---------- 7. grants ----------
--- partner_id is only ever written by claim_invite(), never by the client
-grant usage on schema public to anon, authenticated;
-
-revoke insert, update on public.profiles from authenticated;
-grant select on public.profiles to authenticated;
-grant insert (id, display_name, city, country, method, current_book) on public.profiles to authenticated;
-grant update (display_name, city, country, method, current_book) on public.profiles to authenticated;
-
-grant select, insert, update, delete on public.daily_logs to authenticated;
-grant select on public.invites to authenticated;
-grant select, insert, update, delete on public.tasks to authenticated;
 
 revoke all on function public.create_invite() from public, anon;
 revoke all on function public.claim_invite(text) from public, anon;

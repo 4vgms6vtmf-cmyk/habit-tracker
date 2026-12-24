@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import type { DailyLog, Profile, Task } from './types'
+import { inviteError, withDetail } from './errors'
 
 function client() {
   if (!supabase) throw new Error('Supabase مش متظبط')
@@ -92,7 +93,10 @@ export async function updateProfile(
 
 export async function createInvite(): Promise<string> {
   const { data, error } = await client().rpc('create_invite')
-  if (error) throw error
+  if (error) {
+    const mapped = inviteError(error.message, 'مش قادر أعمل لينك')
+    throw withDetail(mapped.message, mapped.detail)
+  }
   return String(data)
 }
 
@@ -110,7 +114,10 @@ export async function fetchOpenInvite(): Promise<string | null> {
 
 export async function claimInvite(code: string): Promise<void> {
   const { error } = await client().rpc('claim_invite', { invite_code: code })
-  if (error) throw error
+  if (error) {
+    const mapped = inviteError(error.message, 'مش قادر أكمّل الدعوة')
+    throw withDetail(mapped.message, mapped.detail)
+  }
 }
 
 /* ---------------- tasks ---------------- */
