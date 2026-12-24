@@ -1,51 +1,32 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAuth } from '../lib/auth'
-import { fetchLogs, fetchProfiles } from '../lib/db'
+import { createInvite, fetchLogs, fetchOpenInvite, fetchProfiles } from '../lib/db'
 import type { DailyLog, Profile } from '../lib/types'
-import { DEFAULT_TZ, formatMinutes, prettyDate, todayStr } from '../lib/date'
-import { dayScore, prayersDone, SCORE_MAX, totals, weekRange } from '../lib/stats'
+import { DEFAULT_TZ, ar, formatMinutes, prettyDate, todayStr } from '../lib/date'
+import { SCORE_MAX, dayScore, prayersDone, totals, weekRange } from '../lib/stats'
+import Card from '../components/Card'
+import InviteCard from '../components/InviteCard'
 
-function todayLog(logs: DailyLog[], date: string): DailyLog | null {
-  return logs.find((l) => l.log_date === date) ?? null
-}
+const TZ = DEFAULT_TZ
 
-function PersonCard({
-  name,
-  log,
-  isMe,
-}: {
-  name: string
-  log: DailyLog | null
-  isMe: boolean
-}) {
-  const score = dayScore(log)
-  return (
-    <div
-      className={`flex-1 rounded-2xl border px-4 py-3 ${
-        isMe ? 'border-emerald-400/30 bg-emerald-400/[0.06]' : 'border-white/10 bg-white/[0.03]'
-      }`}
-    >
-      <p className="mb-1 truncate text-[13px] font-semibold text-slate-200">{name}</p>
-      <p className="text-2xl font-bold tabular-nums text-slate-50">
-        {score}
-        <span className="text-[13px] font-normal text-slate-400">/{SCORE_MAX}</span>
-      </p>
-      <p className="mt-1 text-[11px] text-slate-400">صلوات {prayersDone(log)}/5</p>
-    </div>
-  )
+function buildLink(code: string): string {
+  const { origin, pathname } = window.location
+  return `${origin}${pathname}#/join/${code}`
 }
 
 export default function Us() {
   const { user } = useAuth()
-  const today = todayStr(DEFAULT_TZ)
+  const today = todayStr(TZ)
   const week = weekRange(today)
 
   const [me, setMe] = useState<Profile | null>(null)
   const [partner, setPartner] = useState<Profile | null>(null)
   const [myLogs, setMyLogs] = useState<DailyLog[]>([])
   const [theirLogs, setTheirLogs] = useState<DailyLog[]>([])
+  const [link, setLink] = useState<string | null>(null)
+  const [inviteBusy, setInviteBusy] = useState(false)
+  const [inviteError, setInviteError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!user) return
@@ -65,84 +46,134 @@ export default function Us() {
       if (!alive) return
       setMyLogs(a)
       setTheirLogs(b)
-      setLoading(false)
-    })().catch((err) => {
-      if (!alive) return
-      setError(err instanceof Error ? err.message : 'حصلت مشكلة')
-      setLoading(false)
+
+      if (!other) {
+        const code = await fetchOpenInvite()
+        if (alive && code) setLink(buildLink(code))
+      }
+      if (alive) setLoading(false)
+    })().catch(() => {
+      if (alive) setLoading(false)
     })
     return () => {
       alive = false
     }
   }, [user, week.from, week.to])
 
-  const myTotals = useMemo(() => totals(myLogs), [myLogs])
-  const theirTotals = useMemo(() => totals(theirLogs), [theirLogs])
-
-  const rows: { label: string; mine: string; theirs: string }[] = [
-    { label: 'أيام الجيم', mine: `${myTotals.gym}`, theirs: `${theirTotals.gym}` },
-    { label: 'صلوات (من 35)', mine: `${myTotals.prayers}`, theirs: `${theirTotals.prayers}` },
-    { label: 'أيام الأذكار', mine: `${myTotals.adhkar}`, theirs: `${theirTotals.adhkar}` },
-    { label: 'صفحات قرآن', mine: `${myTotals.quran}`, theirs: `${theirTotals.quran}` },
-    { label: 'صفحات رواية', mine: `${myTotals.book}`, theirs: `${theirTotals.book}` },
-    { label: 'مذاكرة', mine: formatMinutes(myTotals.study), theirs: formatMinutes(theirTotals.study) },
-    { label: 'لعب', mine: formatMinutes(myTotals.play), theirs: formatMinutes(theirTotals.play) },
-    { label: 'أيام كاملة', mine: `${myTotals.goodDays}`, theirs: `${theirTotals.goodDays}` },
-  ]
+  async function makeInvite() {
+    setInviteBusy(true)
+    setInviteError(null)
+    try {
+      const code = await createInvite()
+      setLink(buildLink(code))
+    } catch (err) {
+      setInviteError(err instanceof Error ? err.message : 'مش قادر أعمل لينك')
+    } finally {
+      setInviteBusy(false)
+    }
+  }
 
   const myName = me?.display_name?.trim() || 'أنا'
   const theirName = partner?.display_name?.trim() || 'صاحبك'
 
+  if (!partner && !loading) {
+    return (
+      <div>
+        <header className="mb-5 px-1 pt-1">
+          <h1 className="font-display text-[27px] leading-none text-cream">إحنا</h1>
+          <p className="mt-2 text-[11px] text-muted">{prettyDate(today)}</p>
+        </header>
+        <InviteCard link={link} busy={inviteBusy} error={inviteError} onCreate={() => void makeInvite()} />
+        <p className="mt-4 px-1 text-[11px] leading-6 text-muted">
+          لما صاحبك يدخل من اللينك، هيظهر هنا جنبك: مين صلى إيه، مين راح الجيم، ومين قرأ أكتر.
+        </p>
+      </div>
+    )
+  }
+
+  const myTotals = totals(myLogs)
+  const theirTotals = totals(theirLogs)
+  const myToday = myLogs.find((log) => log.log_date === today) ?? null
+  const theirToday = theirLogs.find((log) => log.log_date === today) ?? null
+
+  const rows = [
+    { label: 'أيام الجيم', mine: myTotals.gym, theirs: theirTotals.gym, text: false },
+    { label: 'صلوات', mine: myTotals.prayers, theirs: theirTotals.prayers, text: false },
+    { label: 'أذكار', mine: myTotals.adhkar, theirs: theirTotals.adhkar, text: false },
+    { label: 'صفحات قرآن', mine: myTotals.quran, theirs: theirTotals.quran, text: false },
+    { label: 'صفحات الكتاب', mine: myTotals.book, theirs: theirTotals.book, text: false },
+    { label: 'مذاكرة', mine: myTotals.study, theirs: theirTotals.study, text: true },
+    { label: 'لعب', mine: myTotals.play, theirs: theirTotals.play, text: true },
+  ]
+
   return (
     <div>
-      <header className="mb-4 px-1">
-        <p className="text-[12px] text-slate-400">{prettyDate(today)}</p>
-        <h1 className="text-xl font-bold text-slate-50">إحنا</h1>
+      <header className="mb-5 px-1 pt-1">
+        <h1 className="font-display text-[27px] leading-none text-cream">إحنا</h1>
+        <p className="mt-2 text-[11px] text-muted">{prettyDate(today)} · من السبت لليوم</p>
       </header>
 
-      {error ? (
-        <div className="mb-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-[13px] text-rose-300">
-          {error}
-        </div>
-      ) : null}
-
-      <div className="mb-5 flex gap-3">
-        <PersonCard name={myName} log={todayLog(myLogs, today)} isMe />
-        <PersonCard name={theirName} log={todayLog(theirLogs, today)} isMe={false} />
+      <div className="mb-6 flex gap-2.5">
+        {[
+          { name: myName, log: myToday, mine: true },
+          { name: theirName, log: theirToday, mine: false },
+        ].map((person) => (
+          <Card key={person.name} className={`flex-1 p-4 ${person.mine ? 'border-gold/25' : ''}`}>
+            <p className="truncate text-[12px] text-muted">{person.name}</p>
+            <p className="mt-2 flex items-baseline gap-1">
+              <span className="font-display text-[30px] leading-none text-cream">
+                {ar(dayScore(person.log))}
+              </span>
+              <span className="text-[11px] text-muted">من {ar(SCORE_MAX)}</span>
+            </p>
+            <p className="mt-1.5 text-[10.5px] text-muted">{ar(prayersDone(person.log))} من ٥ صلوات</p>
+          </Card>
+        ))}
       </div>
 
-      {!partner && !loading ? (
-        <div className="mb-5 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-[13px] text-amber-200">
-          لسه صاحبك مسجلش. ابعتله لينك الموقع وهو يعمل حساب، وبعدها هتشوفوا بعض هنا.
-        </div>
-      ) : null}
-
-      <section className="mb-4">
-        <h2 className="mb-2 px-1 text-[13px] font-semibold text-slate-400">
-          الأسبوع ده (من السبت لليوم)
-        </h2>
-        <div className="overflow-hidden rounded-2xl border border-white/10">
-          <div className="grid grid-cols-3 border-b border-white/10 bg-white/[0.04] px-3 py-2 text-[11px] text-slate-400">
-            <span />
-            <span className="text-center">{myName}</span>
-            <span className="text-center">{theirName}</span>
-          </div>
-          {rows.map((row, index) => (
-            <div
-              key={row.label}
-              className={`grid grid-cols-3 items-center px-3 py-2.5 text-[13px] ${
-                index % 2 === 0 ? 'bg-white/[0.02]' : ''
-              }`}
-            >
-              <span className="text-slate-400">{row.label}</span>
-              <span className="text-center font-semibold tabular-nums text-emerald-300">{row.mine}</span>
-              <span className="text-center font-semibold tabular-nums text-slate-200">{row.theirs}</span>
+      <div className="space-y-4 px-1">
+        {rows.map((row) => {
+          const max = Math.max(row.mine, row.theirs, 1)
+          const fmt = (value: number) => (row.text ? formatMinutes(value) : ar(value))
+          return (
+            <div key={row.label}>
+              <div className="mb-1.5 flex items-baseline justify-between">
+                <span className="text-[11px] text-muted">{row.label}</span>
+                <span className="tabular text-[11px]">
+                  <span className="text-cream">{fmt(row.mine)}</span>
+                  <span className="mx-1 text-muted/60">·</span>
+                  <span className="text-mint">{fmt(row.theirs)}</span>
+                </span>
+              </div>
+              <div className="flex gap-1.5">
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.05]">
+                  <div
+                    className="h-full rounded-full bg-gold transition-all"
+                    style={{ width: `${Math.round((row.mine / max) * 100)}%` }}
+                  />
+                </div>
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.05]">
+                  <div
+                    className="h-full rounded-full bg-mint transition-all"
+                    style={{ width: `${Math.round((row.theirs / max) * 100)}%` }}
+                  />
+                </div>
+              </div>
             </div>
-          ))}
-        </div>
-      </section>
+          )
+        })}
+      </div>
 
-      {loading ? <p className="px-1 text-[12px] text-slate-500">بنحمل…</p> : null}
+      <div className="mt-6 flex items-center gap-4 px-1 text-[10px] text-muted">
+        <span className="flex items-center gap-1.5">
+          <span className="h-1.5 w-3 rounded-full bg-gold" />
+          {myName}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-1.5 w-3 rounded-full bg-mint" />
+          {theirName}
+        </span>
+      </div>
     </div>
   )
 }

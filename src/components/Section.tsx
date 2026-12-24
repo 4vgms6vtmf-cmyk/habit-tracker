@@ -10,12 +10,14 @@ export default function Section({
   action?: ReactNode
 }) {
   return (
-    <section className="mb-5">
-      <div className="mb-2 flex items-center justify-between px-1">
-        <h2 className="text-[13px] font-semibold text-slate-400">{title}</h2>
+    <section className="mb-6">
+      <div className="mb-2.5 flex items-center gap-2 px-1">
+        <span className="h-[3px] w-[3px] rounded-full bg-gold" />
+        <h2 className="text-[11px] font-medium text-muted">{title}</h2>
+        <span className="h-px flex-1 bg-line" />
         {action}
       </div>
-      <div className="space-y-2">{children}</div>
+      {children}
     </section>
   )
 }

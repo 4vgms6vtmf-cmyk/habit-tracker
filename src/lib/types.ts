@@ -1,11 +1,11 @@
 export type PrayerKey = 'fajr' | 'dhuhr' | 'asr' | 'maghrib' | 'isha'
 
-export const PRAYERS: { key: PrayerKey; label: string; api: string }[] = [
-  { key: 'fajr', label: 'الفجر', api: 'Fajr' },
-  { key: 'dhuhr', label: 'الظهر', api: 'Dhuhr' },
-  { key: 'asr', label: 'العصر', api: 'Asr' },
-  { key: 'maghrib', label: 'المغرب', api: 'Maghrib' },
-  { key: 'isha', label: 'العشاء', api: 'Isha' },
+export const PRAYERS: { key: PrayerKey; label: string; short: string; api: string }[] = [
+  { key: 'fajr', label: 'الفجر', short: 'فجر', api: 'Fajr' },
+  { key: 'dhuhr', label: 'الظهر', short: 'ظهر', api: 'Dhuhr' },
+  { key: 'asr', label: 'العصر', short: 'عصر', api: 'Asr' },
+  { key: 'maghrib', label: 'المغرب', short: 'مغرب', api: 'Maghrib' },
+  { key: 'isha', label: 'العشاء', short: 'عشا', api: 'Isha' },
 ]
 
 export const BINARY_KEYS = ['gym', 'fajr', 'dhuhr', 'asr', 'maghrib', 'isha', 'adhkar'] as const
@@ -36,6 +36,20 @@ export type Profile = {
   country: string | null
   method: number | null
   current_book: string | null
+  partner_id: string | null
+}
+
+export type Assignee = 'me' | 'friend' | 'both'
+
+export type Task = {
+  id: string
+  created_by: string
+  assignee: string | null
+  title: string
+  due_date: string | null
+  done: boolean
+  done_at: string | null
+  created_at: string
 }
 
 export function emptyLog(userId: string, date: string): DailyLog {

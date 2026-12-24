@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useAuth } from '../lib/auth'
+import Icon from '../components/Icon'
 
-export default function Login() {
+export default function Login({ inviteCode }: { inviteCode?: string }) {
   const { signIn, signUp } = useAuth()
-  const [mode, setMode] = useState<'in' | 'up'>('in')
+  const [mode, setMode] = useState<'in' | 'up'>(inviteCode ? 'up' : 'in')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -21,35 +22,39 @@ export default function Login() {
       setError(message)
       return
     }
-    if (mode === 'up') setDone('الحساب اتعمل. لو ظهرلك "اتأكد من الإيميل" افتح الرسالة وأكد، وبعدها سجل دخول.')
+    if (mode === 'up') setDone('تمام. لو ظهرلك تأكيد إيميل، افتح الرسالة وأكد وبعدها سجّل دخول.')
   }
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-10">
-      <div className="mb-8 text-center">
-        <svg viewBox="0 0 24 24" className="mx-auto mb-3 h-10 w-10 text-emerald-400" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M20.5 14.6A8.5 8.5 0 1 1 9.4 3.5a6.8 6.8 0 0 0 11.1 11.1Z" />
-        </svg>
-        <h1 className="text-2xl font-bold text-slate-50">عادتنا</h1>
-        <p className="mt-1 text-[13px] text-slate-400">متابعة العادات بينك وبين صاحبك</p>
+    <div className="mx-auto flex min-h-screen w-full max-w-[430px] flex-col justify-center px-6 py-10">
+      <div className="mb-9">
+        <span className="text-gold">
+          <Icon name="moon" className="h-7 w-7" strokeWidth={1.4} />
+        </span>
+        <h1 className="mt-4 font-display text-[38px] leading-none text-cream">عادتنا</h1>
+        <p className="mt-2.5 text-[12.5px] leading-6 text-muted">
+          {inviteCode
+            ? 'صاحبك دعاك. اعمل حسابك وهنربطكوا على طول.'
+            : 'متابعة العادات بينك وبين صاحبك.'}
+        </p>
       </div>
 
       <form onSubmit={submit} className="space-y-3">
         <label className="block">
-          <span className="mb-1 block text-[12px] text-slate-400">الإيميل</span>
+          <span className="mb-1.5 block text-[10.5px] text-muted">الإيميل</span>
           <input
             type="email"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             dir="ltr"
-            className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-left text-slate-100 outline-none focus:border-emerald-400/60"
+            className="field text-left"
             placeholder="you@example.com"
           />
         </label>
 
         <label className="block">
-          <span className="mb-1 block text-[12px] text-slate-400">الباسورد</span>
+          <span className="mb-1.5 block text-[10.5px] text-muted">الباسورد</span>
           <input
             type="password"
             required
@@ -57,20 +62,20 @@ export default function Login() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             dir="ltr"
-            className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-left text-slate-100 outline-none focus:border-emerald-400/60"
+            className="field text-left"
             placeholder="••••••"
           />
         </label>
 
-        {error ? <p className="text-[13px] text-rose-400">{error}</p> : null}
-        {done ? <p className="text-[13px] text-emerald-400">{done}</p> : null}
+        {error ? <p className="text-[12px] text-rose">{error}</p> : null}
+        {done ? <p className="text-[12px] text-mint">{done}</p> : null}
 
         <button
           type="submit"
           disabled={busy}
-          className="w-full rounded-xl bg-emerald-500 py-3 font-semibold text-slate-950 transition active:scale-[0.99] disabled:opacity-60"
+          className="w-full rounded-full bg-gold py-3.5 text-[13.5px] font-semibold text-ink transition active:scale-[0.99] disabled:opacity-60"
         >
-          {busy ? 'لحظة…' : mode === 'in' ? 'دخول' : 'إنشاء حساب'}
+          {busy ? 'لحظة…' : mode === 'in' ? 'دخول' : 'اعمل الحساب'}
         </button>
       </form>
 
@@ -81,19 +86,10 @@ export default function Login() {
           setError(null)
           setDone(null)
         }}
-        className="mt-5 text-center text-[13px] text-slate-400 underline decoration-dotted"
+        className="mt-6 self-start text-[11.5px] text-muted underline decoration-line underline-offset-4"
       >
-        {mode === 'in' ? 'معندكش حساب؟ اعمل حساب جديد' : 'عندك حساب؟ سجل دخول'}
+        {mode === 'in' ? 'معندكش حساب؟ اعمل واحد' : 'عندك حساب؟ سجّل دخول'}
       </button>
-
-      {mode === 'up' ? (
-        <p className="mt-4 text-center text-[11px] leading-6 text-slate-500">
-          اعملوا حسابين بس (إنت وصاحبك)، وبعدها اقفلوا التسجيل من Supabase:
-          <span dir="ltr" className="mt-1 block text-[11px] text-slate-500">
-            Authentication → Sign In / Providers → Email → Disable sign ups
-          </span>
-        </p>
-      ) : null}
     </div>
   )
 }

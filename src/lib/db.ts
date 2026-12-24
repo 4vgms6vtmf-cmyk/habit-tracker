@@ -1,10 +1,28 @@
 import { supabase } from './supabase'
-import type { DailyLog, Profile } from './types'
+import type { DailyLog, Profile, Task } from './types'
 
 function client() {
   if (!supabase) throw new Error('Supabase مش متظبط')
   return supabase
 }
+
+/** true when the database has not had the newest migration applied yet */
+function missing(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false
+  const code = error.code ?? ''
+  const text = (error.message ?? '').toLowerCase()
+  return (
+    code === '42P01' ||
+    code === '42703' ||
+    code === 'PGRST204' ||
+    code === 'PGRST205' ||
+    text.includes('does not exist') ||
+    text.includes('could not find the table') ||
+    text.includes('could not find')
+  )
+}
+
+/* ---------------- logs ---------------- */
 
 export async function fetchLog(userId: string, date: string): Promise<DailyLog | null> {
   const { data, error } = await client()
@@ -37,13 +55,21 @@ export async function saveLog(log: DailyLog): Promise<void> {
   if (error) throw error
 }
 
+/* ---------------- profiles ---------------- */
+
 export async function fetchProfiles(): Promise<Profile[]> {
-  const { data, error } = await client()
+  const withPartner = await client()
+    .from('profiles')
+    .select('id, display_name, city, country, method, current_book, partner_id')
+  if (!withPartner.error) return (withPartner.data ?? []) as Profile[]
+
+  // the pairing column is added by the invites migration; keep working without it
+  if (!missing(withPartner.error)) throw withPartner.error
+  const plain = await client()
     .from('profiles')
     .select('id, display_name, city, country, method, current_book')
-    .order('id', { ascending: true })
-  if (error) throw error
-  return (data ?? []) as Profile[]
+  if (plain.error) throw plain.error
+  return ((plain.data ?? []) as Omit<Profile, 'partner_id'>[]).map((row) => ({ ...row, partner_id: null }))
 }
 
 export async function ensureProfile(id: string, email: string | null | undefined): Promise<void> {
@@ -56,8 +82,72 @@ export async function ensureProfile(id: string, email: string | null | undefined
 
 export async function updateProfile(
   id: string,
-  patch: Partial<Omit<Profile, 'id'>>,
+  patch: Partial<Omit<Profile, 'id' | 'partner_id'>>,
 ): Promise<void> {
   const { error } = await client().from('profiles').update(patch).eq('id', id)
+  if (error) throw error
+}
+
+/* ---------------- invites ---------------- */
+
+export async function createInvite(): Promise<string> {
+  const { data, error } = await client().rpc('create_invite')
+  if (error) throw error
+  return String(data)
+}
+
+export async function fetchOpenInvite(): Promise<string | null> {
+  const { data, error } = await client()
+    .from('invites')
+    .select('code')
+    .is('used_by', null)
+    .order('created_at', { ascending: false })
+    .limit(1)
+  if (error) return null
+  const row = (data ?? [])[0] as { code?: string } | undefined
+  return row?.code ?? null
+}
+
+export async function claimInvite(code: string): Promise<void> {
+  const { error } = await client().rpc('claim_invite', { invite_code: code })
+  if (error) throw error
+}
+
+/* ---------------- tasks ---------------- */
+
+export async function fetchTasks(): Promise<Task[]> {
+  const { data, error } = await client()
+    .from('tasks')
+    .select('*')
+    .order('done', { ascending: true })
+    .order('due_date', { ascending: true, nullsFirst: false })
+    .order('created_at', { ascending: false })
+  if (error) {
+    if (missing(error)) return []
+    throw error
+  }
+  return (data ?? []) as Task[]
+}
+
+export async function createTask(input: {
+  title: string
+  due_date: string | null
+  assignee: string | null
+  created_by: string
+}): Promise<void> {
+  const { error } = await client().from('tasks').insert(input)
+  if (error) throw error
+}
+
+export async function setTaskDone(id: string, done: boolean): Promise<void> {
+  const { error } = await client()
+    .from('tasks')
+    .update({ done, done_at: done ? new Date().toISOString() : null })
+    .eq('id', id)
+  if (error) throw error
+}
+
+export async function deleteTask(id: string): Promise<void> {
+  const { error } = await client().from('tasks').delete().eq('id', id)
   if (error) throw error
 }

@@ -1,42 +1,48 @@
-import { Navigate, Route, Routes, Outlet } from 'react-router-dom'
+import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import NavBar from './components/NavBar'
 import Today from './screens/Today'
+import Tasks from './screens/Tasks'
 import Us from './screens/Us'
 import History from './screens/History'
 import Settings from './screens/Settings'
 import Login from './screens/Login'
+import Join from './screens/Join'
 import SetupNotice from './screens/SetupNotice'
 import { useAuth } from './lib/auth'
 import { supabaseConfigured } from './lib/supabase'
 
 function Shell() {
   return (
-    <div className="mx-auto flex min-h-screen max-w-md flex-col px-4 pb-24 pt-5">
+    <div className="mx-auto w-full max-w-[430px] px-4 pb-28 pt-4">
       <Outlet />
       <NavBar />
     </div>
   )
 }
 
+function Guarded() {
+  const { user } = useAuth()
+  if (!user) return <Login />
+  return <Shell />
+}
+
 export default function App() {
-  const { user, loading } = useAuth()
+  const { loading } = useAuth()
 
   if (!supabaseConfigured) return <SetupNotice />
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-sm text-slate-400">
-        لحظة…
-      </div>
+      <div className="flex min-h-screen items-center justify-center text-[12px] text-muted">لحظة…</div>
     )
   }
 
-  if (!user) return <Login />
-
   return (
     <Routes>
-      <Route element={<Shell />}>
+      <Route path="/join/:code" element={<Join />} />
+      <Route element={<Guarded />}>
         <Route path="/" element={<Today />} />
+        <Route path="/tasks" element={<Tasks />} />
         <Route path="/us" element={<Us />} />
         <Route path="/history" element={<History />} />
         <Route path="/settings" element={<Settings />} />

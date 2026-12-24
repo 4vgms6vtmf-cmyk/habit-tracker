@@ -2,11 +2,16 @@ export type SaveState = 'idle' | 'saving' | 'saved' | 'error'
 
 export default function SaveBadge({ state }: { state: SaveState }) {
   if (state === 'idle') return null
-  const map: Record<Exclude<SaveState, 'idle'>, { text: string; cls: string }> = {
-    saving: { text: 'بيتحفظ…', cls: 'text-slate-400' },
-    saved: { text: 'اتحفظ ✓', cls: 'text-emerald-400' },
-    error: { text: 'مش قادر يحفظ', cls: 'text-rose-400' },
+  const map: Record<Exclude<SaveState, 'idle'>, { text: string; dot: string }> = {
+    saving: { text: 'بيتحفظ', dot: 'bg-muted' },
+    saved: { text: 'اتحفظ', dot: 'bg-mint' },
+    error: { text: 'مش قادر يحفظ', dot: 'bg-rose' },
   }
   const item = map[state]
-  return <span className={`text-[11px] ${item.cls}`}>{item.text}</span>
+  return (
+    <span className="flex items-center gap-1.5 text-[10px] text-muted">
+      <span className={`h-1 w-1 rounded-full ${item.dot}`} />
+      {item.text}
+    </span>
+  )
 }

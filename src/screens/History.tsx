@@ -5,6 +5,7 @@ import type { DailyLog } from '../lib/types'
 import {
   DEFAULT_TZ,
   addDays,
+  ar,
   endOfMonth,
   formatMinutes,
   monthLabel,
@@ -12,31 +13,34 @@ import {
   todayStr,
 } from '../lib/date'
 import {
-  bestStreak,
-  currentStreak,
-  fillHeat,
-  heatmapWeeks,
+  heatmap,
+  missedPrayers,
   sliceRange,
+  streaks,
+  strongestWeekday,
   toMap,
   totals,
+  weakestPrayer,
   weekRange,
 } from '../lib/stats'
+import Card from '../components/Card'
+import Section from '../components/Section'
 
-const WEEKDAYS = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة']
-const SHORT_DAYS = ['سبت', '', 'اثنين', '', 'أربعاء', '', 'جمعة']
+const TZ = DEFAULT_TZ
+const WEEK_LABELS = ['سبت', '', 'اتنين', '', 'أربع', '', 'جمعة']
 
-function cellClass(score: number, logged: boolean): string {
-  if (!logged) return 'bg-slate-800/60'
-  if (score === 0) return 'bg-slate-700'
-  if (score <= 2) return 'bg-emerald-900'
-  if (score <= 4) return 'bg-emerald-700'
-  if (score <= 6) return 'bg-emerald-500'
-  return 'bg-emerald-400'
+function cellClass(score: number, has: boolean): string {
+  if (!has) return 'bg-white/[0.035]'
+  if (score === 0) return 'bg-white/[0.10]'
+  if (score <= 2) return 'bg-gold/20'
+  if (score <= 4) return 'bg-gold/40'
+  if (score <= 6) return 'bg-gold/65'
+  return 'bg-gold'
 }
 
 export default function History() {
   const { user } = useAuth()
-  const today = todayStr(DEFAULT_TZ)
+  const today = todayStr(TZ)
   const [logs, setLogs] = useState<DailyLog[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -61,9 +65,11 @@ export default function History() {
   }, [user, today])
 
   const map = useMemo(() => toMap(logs), [logs])
-  const weeks = useMemo(() => fillHeat(heatmapWeeks(today, 13), map), [map, today])
-  const streakNow = useMemo(() => currentStreak(map, today), [map, today])
-  const streakBest = useMemo(() => bestStreak(map), [map])
+  const { current, best } = useMemo(() => streaks(map, today), [map, today])
+  const weeks = useMemo(() => heatmap(today, 13, map), [map, today])
+  const missed = useMemo(() => missedPrayers(logs, today), [logs, today])
+  const weak = useMemo(() => weakestPrayer(logs), [logs])
+  const strongDay = useMemo(() => strongestWeekday(logs), [logs])
 
   const week = weekRange(today)
   const weekTotals = useMemo(() => totals(sliceRange(logs, week.from, today)), [logs, week.from, today])
@@ -72,114 +78,115 @@ export default function History() {
     [logs, today],
   )
 
+  const totalRows = [
+    { label: 'أيام الجيم', w: ar(weekTotals.gym), m: ar(monthTotals.gym) },
+    { label: 'صلوات', w: ar(weekTotals.prayers), m: ar(monthTotals.prayers) },
+    { label: 'أذكار', w: ar(weekTotals.adhkar), m: ar(monthTotals.adhkar) },
+    { label: 'صفحات قرآن', w: ar(weekTotals.quran), m: ar(monthTotals.quran) },
+    { label: 'صفحات الكتاب', w: ar(weekTotals.book), m: ar(monthTotals.book) },
+    { label: 'مذاكرة', w: formatMinutes(weekTotals.study), m: formatMinutes(monthTotals.study) },
+    { label: 'لعب', w: formatMinutes(weekTotals.play), m: formatMinutes(monthTotals.play) },
+  ]
+
   return (
     <div>
-      <header className="mb-4 px-1">
-        <p className="text-[12px] text-slate-400">{monthLabel(today)}</p>
-        <h1 className="text-xl font-bold text-slate-50">التاريخ</h1>
+      <header className="mb-5 px-1 pt-1">
+        <h1 className="font-display text-[27px] leading-none text-cream">التاريخ</h1>
+        <p className="mt-2 text-[11px] text-muted">{monthLabel(today)}</p>
       </header>
 
-      {error ? (
-        <div className="mb-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-[13px] text-rose-300">
-          {error}
-        </div>
-      ) : null}
+      {error ? <p className="mb-4 px-1 text-[12px] text-rose">{error}</p> : null}
 
-      <div className="mb-5 flex gap-3">
-        <div className="flex-1 rounded-2xl border border-emerald-400/30 bg-emerald-400/[0.06] px-4 py-3">
-          <p className="text-[11px] text-slate-400">ستريك دلوقتي</p>
-          <p className="text-2xl font-bold tabular-nums text-emerald-300">{streakNow}</p>
-          <p className="text-[11px] text-slate-400">يوم</p>
-        </div>
-        <div className="flex-1 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
-          <p className="text-[11px] text-slate-400">أطول ستريك</p>
-          <p className="text-2xl font-bold tabular-nums text-slate-100">{streakBest}</p>
-          <p className="text-[11px] text-slate-400">يوم</p>
-        </div>
+      <div className="mb-6 flex gap-2.5">
+        <Card className="flex-1 border-gold/25 p-4">
+          <p className="text-[10.5px] text-muted">ستريك دلوقتي</p>
+          <p className="mt-2 font-display text-[34px] leading-none text-gold">{ar(current)}</p>
+          <p className="mt-1 text-[10px] text-muted">يوم ورا بعض</p>
+        </Card>
+        <Card className="flex-1 p-4">
+          <p className="text-[10.5px] text-muted">أطول ستريك</p>
+          <p className="mt-2 font-display text-[34px] leading-none text-cream">{ar(best)}</p>
+          <p className="mt-1 text-[10px] text-muted">يوم</p>
+        </Card>
       </div>
 
-      <section className="mb-5 rounded-2xl border border-white/10 bg-white/[0.02] p-3">
-        <div className="flex gap-1.5">
-          <div className="flex flex-col gap-1">
-            {WEEKDAYS.map((day, index) => (
-              <span key={day} className="h-3.5 w-6 text-[8px] leading-3.5 text-slate-500">
-                {SHORT_DAYS[index]}
-              </span>
-            ))}
+      <Section title="آخر ١٣ أسبوع">
+        <Card className="px-3 py-4">
+          <div className="flex gap-1.5">
+            <div className="flex flex-col gap-1">
+              {WEEK_LABELS.map((label, index) => (
+                <span key={index} className="h-3.5 w-7 text-[8px] leading-3.5 text-muted/70">
+                  {label}
+                </span>
+              ))}
+            </div>
+            <div className="flex flex-1 gap-1">
+              {weeks.map((column) => (
+                <div key={column[0]?.date ?? ''} className="flex flex-1 flex-col gap-1">
+                  {Array.from({ length: 7 }).map((_, rowIndex) => {
+                    const cell = column[rowIndex]
+                    if (!cell) return <span key={rowIndex} className="h-3.5 w-full" />
+                    return (
+                      <span
+                        key={cell.date}
+                        title={`${cell.date} · ${cell.score}/7`}
+                        className={`h-3.5 w-full rounded-[3px] ${cellClass(cell.score, cell.has)}`}
+                      />
+                    )
+                  })}
+                </div>
+              ))}
+            </div>
           </div>
-          <div className="flex flex-1 gap-1">
-            {weeks.map((column) => (
-              <div key={column[0]?.date ?? Math.random()} className="flex flex-1 flex-col gap-1">
-                {Array.from({ length: 7 }).map((_, rowIndex) => {
-                  const cell = column[rowIndex]
-                  if (!cell) return <span key={rowIndex} className="h-3.5 w-full rounded-[3px]" />
-                  return (
-                    <span
-                      key={cell.date}
-                      title={`${cell.date} · ${cell.score}/7`}
-                      className={`h-3.5 w-full rounded-[3px] ${cellClass(cell.score, cell.inRange)}`}
-                    />
-                  )
-                })}
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="mt-3 flex items-center justify-between px-1">
-          <span className="text-[10px] text-slate-500">أقل</span>
-          <div className="flex gap-1">
-            {['bg-slate-800/60', 'bg-slate-700', 'bg-emerald-900', 'bg-emerald-700', 'bg-emerald-500', 'bg-emerald-400'].map(
-              (cls) => (
-                <span key={cls} className={`h-2.5 w-2.5 rounded-[2px] ${cls}`} />
-              ),
-            )}
-          </div>
-          <span className="text-[10px] text-slate-500">أكتر</span>
-        </div>
-      </section>
+        </Card>
+      </Section>
 
-      <section className="mb-4">
-        <h2 className="mb-2 px-1 text-[13px] font-semibold text-slate-400">إجماليات</h2>
-        <div className="overflow-hidden rounded-2xl border border-white/10">
-          <div className="grid grid-cols-3 border-b border-white/10 bg-white/[0.04] px-3 py-2 text-[11px] text-slate-400">
-            <span />
-            <span className="text-center">الأسبوع</span>
-            <span className="text-center">{monthLabel(today).split(' ')[0]}</span>
+      <Section title="اللي بيحصل فعلاً">
+        <Card className="divide-y divide-line px-4">
+          <div className="flex items-center justify-between py-3">
+            <span className="text-[12px] text-muted">صلوات فاتت من غير تعليم</span>
+            <span className="tabular text-[13px] text-cream">{ar(missed)}</span>
           </div>
-          {[
-            { label: 'أيام الجيم', w: `${weekTotals.gym}`, m: `${monthTotals.gym}` },
-            { label: 'صلوات', w: `${weekTotals.prayers}`, m: `${monthTotals.prayers}` },
-            { label: 'أذكار', w: `${weekTotals.adhkar}`, m: `${monthTotals.adhkar}` },
-            { label: 'قرآن', w: `${weekTotals.quran}`, m: `${monthTotals.quran}` },
-            { label: 'رواية', w: `${weekTotals.book}`, m: `${monthTotals.book}` },
-            {
-              label: 'مذاكرة',
-              w: formatMinutes(weekTotals.study),
-              m: formatMinutes(monthTotals.study),
-            },
-            { label: 'لعب', w: formatMinutes(weekTotals.play), m: formatMinutes(monthTotals.play) },
-            { label: 'أيام كاملة', w: `${weekTotals.goodDays}`, m: `${monthTotals.goodDays}` },
-          ].map((row, index) => (
-            <div
-              key={row.label}
-              className={`grid grid-cols-3 items-center px-3 py-2.5 text-[13px] ${
-                index % 2 === 0 ? 'bg-white/[0.02]' : ''
-              }`}
-            >
-              <span className="text-slate-400">{row.label}</span>
-              <span className="text-center font-semibold tabular-nums text-slate-100">{row.w}</span>
-              <span className="text-center font-semibold tabular-nums text-slate-300">{row.m}</span>
+          {weak ? (
+            <div className="flex items-center justify-between py-3">
+              <span className="text-[12px] text-muted">أصعب صلاة عليك</span>
+              <span className="text-[13px] text-cream">
+                {weak.label} · {ar(weak.pct)}٪
+              </span>
+            </div>
+          ) : null}
+          {strongDay ? (
+            <div className="flex items-center justify-between py-3">
+              <span className="text-[12px] text-muted">أحسن يوم في الأسبوع</span>
+              <span className="text-[13px] text-cream">{strongDay}</span>
+            </div>
+          ) : null}
+        </Card>
+      </Section>
+
+      <Section title="إجماليات">
+        <Card className="px-4">
+          <div className="flex items-center justify-between border-b border-line py-2.5 text-[10px] text-muted">
+            <span />
+            <span>الأسبوع</span>
+            <span>{monthLabel(today).split(' ')[0]}</span>
+          </div>
+          {totalRows.map((row) => (
+            <div key={row.label} className="flex items-center justify-between border-b border-line py-2.5 last:border-0">
+              <span className="text-[12px] text-muted">{row.label}</span>
+              <span className="tabular w-16 text-center text-[12.5px] text-cream">{row.w}</span>
+              <span className="tabular w-16 text-center text-[12.5px] text-cream/70">{row.m}</span>
             </div>
           ))}
-        </div>
-      </section>
+        </Card>
+      </Section>
 
-      <p className="px-1 text-[11px] leading-6 text-slate-500">
-        اليوم بيتحسب "كامل" لو عملت 5 من 7: الجيم + الصلوات الخمس + الأذكار. الستريك بيتحسب على الأيام
-        الكاملة ورا بعض.
+      <p className="px-1 pb-2 text-[10.5px] leading-6 text-muted">
+        اليوم الكامل = ٥ من ٧ (الجيم + الصلوات الخمس + الأذكار). الستريك بيتسامح في يوم واحد كل أسبوع،
+        عشان يوم وحش ما يضيّعش شهر.
       </p>
 
-      {loading ? <p className="px-1 pt-2 text-[12px] text-slate-500">بنحمل…</p> : null}
+      {loading ? <p className="px-1 text-[12px] text-muted">بنحمل…</p> : null}
     </div>
   )
 }

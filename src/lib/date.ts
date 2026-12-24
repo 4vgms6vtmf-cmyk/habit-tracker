@@ -1,6 +1,5 @@
 export const DEFAULT_TZ = 'Africa/Cairo'
 
-/** YYYY-MM-DD for a Date in the given IANA timezone. */
 export function dateInZone(d: Date, tz: string = DEFAULT_TZ): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: tz,
@@ -12,7 +11,6 @@ export function dateInZone(d: Date, tz: string = DEFAULT_TZ): string {
   return `${get('year')}-${get('month')}-${get('day')}`
 }
 
-/** Today's local date (YYYY-MM-DD) in the tracker timezone. */
 export function todayStr(tz: string = DEFAULT_TZ): string {
   return dateInZone(new Date(), tz)
 }
@@ -23,7 +21,6 @@ export function addDays(iso: string, n: number): string {
   return d.toISOString().slice(0, 10)
 }
 
-/** Minutes since midnight right now, in the given timezone. */
 export function minutesInZone(tz: string, d: Date = new Date()): number {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone: tz,
@@ -61,6 +58,13 @@ function partsOf(iso: string): { y: number; m: number; d: number } {
   return { y, m, d }
 }
 
+const AR_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩']
+
+/** Arabic-Indic digits, for display type only. */
+export function ar(value: number | string): string {
+  return String(value).replace(/\d/g, (d) => AR_DIGITS[Number(d)])
+}
+
 export function weekdayName(iso: string): string {
   return AR_WEEKDAYS[utcDate(iso).getUTCDay()]
 }
@@ -75,12 +79,7 @@ export function monthName(iso: string): string {
 
 export function prettyDate(iso: string): string {
   const p = partsOf(iso)
-  return `${weekdayName(iso)} ${p.d} ${monthName(iso)}`
-}
-
-export function shortDate(iso: string): string {
-  const p = partsOf(iso)
-  return `${p.d}/${p.m}`
+  return `${weekdayName(iso)} ${ar(p.d)} ${monthName(iso)}`
 }
 
 export function monthLabel(iso: string): string {
@@ -88,11 +87,9 @@ export function monthLabel(iso: string): string {
   return `${monthName(iso)} ${p.y}`
 }
 
-/** Week starts on Saturday (Egypt). */
 export function startOfWeek(iso: string): string {
-  const day = utcDate(iso).getUTCDay() // 0 = Sunday … 6 = Saturday
-  const back = (day + 1) % 7
-  return addDays(iso, -back)
+  const day = utcDate(iso).getUTCDay()
+  return addDays(iso, -((day + 1) % 7))
 }
 
 export function startOfMonth(iso: string): string {
@@ -118,24 +115,13 @@ export function rangeDates(fromIso: string, toIso: string): string[] {
   return out
 }
 
-export function diffDays(a: string, b: string): number {
-  return Math.round((utcDate(a).getTime() - utcDate(b).getTime()) / 86400000)
-}
-
 export function formatMinutes(mins: number): string {
   const m = Math.max(0, Math.round(mins || 0))
   const h = Math.floor(m / 60)
   const rest = m % 60
-  if (h === 0) return `${rest} د`
-  if (rest === 0) return `${h} س`
-  return `${h} س ${rest} د`
-}
-
-export function formatClock(minutes: number): string {
-  const m = ((Math.round(minutes) % 1440) + 1440) % 1440
-  const h = Math.floor(m / 60)
-  const mm = m % 60
-  return `${String(h).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+  if (h === 0) return `${ar(rest)} د`
+  if (rest === 0) return `${ar(h)} س`
+  return `${ar(h)} س ${ar(rest)} د`
 }
 
 export function formatDuration(minutes: number): string {
@@ -143,4 +129,11 @@ export function formatDuration(minutes: number): string {
   const h = Math.floor(m / 60)
   const mm = m % 60
   return `${h}:${String(mm).padStart(2, '0')}`
+}
+
+export function formatDue(iso: string, todayIso: string): string {
+  if (iso === todayIso) return 'النهارده'
+  if (iso === addDays(todayIso, 1)) return 'بكرة'
+  if (iso < todayIso) return `فات · ${ar(partsOf(iso).d)}/${ar(partsOf(iso).m)}`
+  return `${ar(partsOf(iso).d)}/${ar(partsOf(iso).m)}`
 }

@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
-import { fetchLog, fetchProfiles, saveLog } from '../lib/db'
+import { fetchLog, fetchLogs, fetchProfiles, fetchTasks, saveLog, setTaskDone } from '../lib/db'
 import { emptyLog, PRAYERS } from '../lib/types'
-import type { DailyLog, PrayerKey } from '../lib/types'
-import { DEFAULT_TZ, formatDuration, minutesInZone, prettyDate, todayStr } from '../lib/date'
+import type { DailyLog, PrayerKey, Profile, Task } from '../lib/types'
+import { DEFAULT_TZ, addDays, ar, formatDue, minutesInZone, prettyDate, todayStr } from '../lib/date'
 import { getTimings, nextPrayer, prayerSlots } from '../lib/prayerTimes'
 import type { DayTimings } from '../lib/prayerTimes'
-import Toggle from '../components/Toggle'
-import Icon from '../components/Icon'
-import NumberField from '../components/NumberField'
-import Section from '../components/Section'
+import Card from '../components/Card'
+import HabitTile from '../components/HabitTile'
+import NumberTile from '../components/NumberTile'
+import PrayerRing from '../components/PrayerRing'
 import SaveBadge from '../components/SaveBadge'
 import type { SaveState } from '../components/SaveBadge'
-import { dayScore, prayersDone, SCORE_MAX } from '../lib/stats'
+import Section from '../components/Section'
+import TaskRow from '../components/TaskRow'
+import Icon from '../components/Icon'
+import { SCORE_MAX, dayScore, prayersDone, streaks, toMap } from '../lib/stats'
 
 const TZ = DEFAULT_TZ
 
@@ -23,10 +27,12 @@ export default function Today() {
   const [log, setLog] = useState<DailyLog | null>(null)
   const [saveState, setSaveState] = useState<SaveState>('idle')
   const [timings, setTimings] = useState<DayTimings | null>(null)
-  const [timingsFailed, setTimingsFailed] = useState(false)
   const [nowMin, setNowMin] = useState(() => minutesInZone(TZ))
   const [bookTitle, setBookTitle] = useState('')
   const [defaultBook, setDefaultBook] = useState('')
+  const [tasks, setTasks] = useState<Task[]>([])
+  const [profiles, setProfiles] = useState<Profile[]>([])
+  const [streakNow, setStreakNow] = useState(0)
   const [loadError, setLoadError] = useState<string | null>(null)
 
   const logRef = useRef<DailyLog | null>(null)
@@ -77,21 +83,23 @@ export default function Today() {
 
     ;(async () => {
       try {
-        const profiles = await fetchProfiles()
-        const mine = profiles.find((p) => p.id === user.id)
-        if (alive) {
-          setDefaultBook(mine?.current_book ?? '')
-          setBookTitle(mine?.current_book ?? '')
-        }
-
-        const existing = await fetchLog(user.id, today)
+        const [allProfiles, existing, myTasks] = await Promise.all([
+          fetchProfiles(),
+          fetchLog(user.id, today),
+          fetchTasks().catch(() => [] as Task[]),
+        ])
         if (!alive) return
+        setProfiles(allProfiles)
+        setTasks(myTasks.filter((task) => !task.done))
+
+        const mine = allProfiles.find((p) => p.id === user.id)
+        setDefaultBook(mine?.current_book ?? '')
+        setBookTitle(existing?.book_title ?? mine?.current_book ?? '')
+
         const base = existing ?? emptyLog(user.id, today)
-        const withBook = base.book_title ?? mine?.current_book ?? null
-        const ready = { ...base, book_title: withBook }
+        const ready = { ...base, book_title: base.book_title ?? mine?.current_book ?? null }
         logRef.current = ready
         setLog(ready)
-        if (!base.book_title && mine?.current_book) setBookTitle(mine.current_book)
 
         const city = mine?.city?.trim() || 'Cairo'
         const country = mine?.country?.trim() || 'Egypt'
@@ -99,7 +107,10 @@ export default function Today() {
         const t = await getTimings(city, country, method, today)
         if (!alive) return
         if (t) setTimings(t)
-        else setTimingsFailed(true)
+
+        const recent = await fetchLogs(user.id, addDays(today, -30), today)
+        if (!alive) return
+        setStreakNow(streaks(toMap(recent), today).current)
       } catch (err) {
         if (alive) setLoadError(err instanceof Error ? err.message : 'حصلت مشكلة في التحميل')
       }
@@ -125,102 +136,157 @@ export default function Today() {
   const slots = timings ? prayerSlots(timings) : []
   const next = nextPrayer(slots, nowMin)
   const score = dayScore(log)
-  const done = prayersDone(log)
+  const partner = profiles.find((p) => p.id !== user?.id) ?? null
+
+  const checked = {
+    fajr: Boolean(log?.fajr),
+    dhuhr: Boolean(log?.dhuhr),
+    asr: Boolean(log?.asr),
+    maghrib: Boolean(log?.maghrib),
+    isha: Boolean(log?.isha),
+  }
+
+  const todayTasks = tasks
+    .filter((task) => !task.due_date || task.due_date <= today)
+    .slice(0, 4)
+
+  const assigneeLabel = (task: Task) => {
+    if (!task.assignee) return 'الاتنين'
+    if (task.assignee === user?.id) return 'أنا'
+    return partner?.display_name?.trim() || 'صاحبك'
+  }
+
+  async function complete(task: Task) {
+    setTasks((prev) => prev.filter((item) => item.id !== task.id))
+    try {
+      await setTaskDone(task.id, true)
+    } catch {
+      setTasks((prev) => [task, ...prev])
+    }
+  }
 
   return (
     <div>
-      <header className="mb-4 flex items-start justify-between px-1">
+      <header className="mb-5 flex items-start justify-between px-1 pt-1">
         <div>
-          <p className="text-[12px] text-slate-400">{prettyDate(today)}</p>
-          <h1 className="text-xl font-bold text-slate-50">النهارده</h1>
+          <h1 className="font-display text-[27px] leading-none text-cream">عادتنا</h1>
+          <p className="mt-2 text-[11px] text-muted">{prettyDate(today)}</p>
         </div>
-        <div className="flex flex-col items-end gap-1">
-          <span className="rounded-full bg-emerald-500/15 px-3 py-1 text-[12px] font-semibold text-emerald-300">
-            {score}/{SCORE_MAX}
+        <div className="flex flex-col items-end gap-1.5">
+          <span className="rounded-full border border-gold/25 bg-gold/[0.08] px-2.5 py-1 text-[10px] text-gold">
+            {ar(score)} من {ar(SCORE_MAX)}
           </span>
-          <SaveBadge state={saveState} />
+          {streakNow > 1 ? (
+            <span className="text-[10px] text-muted">{ar(streakNow)} يوم ورا بعض</span>
+          ) : (
+            <SaveBadge state={saveState} />
+          )}
         </div>
       </header>
 
       {loadError ? (
-        <div className="mb-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-[13px] text-rose-300">
+        <div className="mb-4 rounded-2xl border border-rose/30 bg-rose/10 px-4 py-3 text-[12px] text-rose">
           {loadError}
         </div>
       ) : null}
 
-      <div className="mb-5 rounded-2xl border border-white/10 bg-gradient-to-l from-emerald-500/10 to-transparent px-4 py-3">
-        {next ? (
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-[11px] text-slate-400">
-                {next.tomorrow ? 'بكرة' : 'الصلاة الجاية'}
-              </p>
-              <p className="text-lg font-semibold text-slate-50">{next.label}</p>
-            </div>
-            <div className="text-left">
-              <p className="text-lg font-semibold tabular-nums text-emerald-300" dir="ltr">
-                {formatDuration(next.inMinutes)}
-              </p>
-              <p className="text-[11px] text-slate-400" dir="ltr">
-                {next.clock}
-              </p>
-            </div>
+      <Card className="mb-6 px-4 pb-4 pt-5">
+        <PrayerRing slots={slots} checked={checked} nowMin={nowMin} next={next} />
+
+        <div className="mt-5 grid grid-cols-5 gap-1.5">
+          {PRAYERS.map((prayer) => {
+            const slot = slots.find((s) => s.key === prayer.key)
+            const done = checked[prayer.key]
+            const missed = !done && slot ? slot.minutes <= nowMin : false
+            return (
+              <button
+                key={prayer.key}
+                type="button"
+                onClick={() => togglePrayer(prayer.key, !done)}
+                aria-pressed={done}
+                className={`flex flex-col items-center gap-1 rounded-2xl border py-2 transition-colors ${
+                  done
+                    ? 'border-mint/40 bg-mint/[0.10]'
+                    : missed
+                      ? 'border-rose/25 bg-rose/[0.06]'
+                      : 'border-line bg-white/[0.02]'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    done ? 'bg-mint' : missed ? 'bg-rose/70' : 'bg-white/15'
+                  }`}
+                />
+                <span className={`text-[10.5px] ${done ? 'text-cream' : 'text-muted'}`}>
+                  {prayer.short}
+                </span>
+                <span className="tabular text-[9.5px] text-muted/70">{slot?.clock ?? '—'}</span>
+              </button>
+            )
+          })}
+        </div>
+      </Card>
+
+      <Section
+        title="مهام النهارده"
+        action={
+          <Link to="/tasks" className="text-[10px] text-gold">
+            كل المهام
+          </Link>
+        }
+      >
+        {todayTasks.length === 0 ? (
+          <div className="flex items-center justify-between rounded-2xl border border-dashed border-line px-4 py-3">
+            <span className="text-[12px] text-muted">مفيش مهام النهارده</span>
+            <Link to="/tasks" className="flex items-center gap-1 text-[11px] text-gold">
+              <Icon name="plus" className="h-3.5 w-3.5" />
+              ضيف
+            </Link>
           </div>
         ) : (
-          <p className="text-[13px] text-slate-400">
-            {timingsFailed ? 'مش قادرين نجيب مواعيد الصلاة دلوقتي' : 'بنجيب مواعيد الصلاة…'}
-          </p>
+          <Card className="px-4 py-1">
+            {todayTasks.map((task) => (
+              <TaskRow
+                key={task.id}
+                title={task.title}
+                done={false}
+                meta={[
+                  assigneeLabel(task),
+                  task.due_date ? formatDue(task.due_date, today) : '',
+                ].filter(Boolean)}
+                overdue={Boolean(task.due_date && task.due_date < today)}
+                onToggle={() => void complete(task)}
+                onDelete={() => void complete(task)}
+                showDelete={false}
+              />
+            ))}
+          </Card>
         )}
-      </div>
-
-      <Section title={`الصلوات · ${done}/5`}>
-        {PRAYERS.map((prayer) => {
-          const checked = Boolean(log?.[prayer.key])
-          const slot = slots.find((s) => s.key === prayer.key)
-          const passed = slot ? slot.minutes <= nowMin : false
-          return (
-            <Toggle
-              key={prayer.key}
-              label={prayer.label}
-              hint={slot?.clock || undefined}
-              checked={checked}
-              tone={passed && !checked ? 'passed' : 'default'}
-              onChange={(next) => togglePrayer(prayer.key, next)}
-            />
-          )
-        })}
       </Section>
 
       <Section title="عادات اليوم">
-        <Toggle
-          label="الجيم"
-          icon={<Icon name="gym" />}
-          checked={Boolean(log?.gym)}
-          onChange={(v) => patch({ gym: v })}
-        />
-        <Toggle
-          label="الأذكار"
-          icon={<Icon name="adhkar" />}
-          checked={Boolean(log?.adhkar)}
-          onChange={(v) => patch({ adhkar: v })}
-        />
+        <div className="flex gap-2.5">
+          <HabitTile
+            label="الجيم"
+            icon="gym"
+            checked={Boolean(log?.gym)}
+            onToggle={() => patch({ gym: !log?.gym })}
+          />
+          <HabitTile
+            label="الأذكار"
+            icon="adhkar"
+            checked={Boolean(log?.adhkar)}
+            onToggle={() => patch({ adhkar: !log?.adhkar })}
+            delay={60}
+          />
+        </div>
       </Section>
 
-      <Section title="القرآن والرواية">
-        <NumberField
-          label="صفحات القرآن"
-          icon={<Icon name="quran" />}
-          value={log?.quran_pages ?? 0}
-          step={1}
-          max={604}
-          onChange={(v) => patch({ quran_pages: v })}
-        />
-        <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
-          <div className="mb-2 flex items-center gap-2">
-            <span className="text-slate-300">
-              <Icon name="book" />
-            </span>
-            <span className="text-[13px] text-slate-300">الرواية الحالية</span>
+      <Section title="الورد">
+        <Card className="mb-2.5 px-4 py-3">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-muted">الكتاب اللي بتقراه</span>
+            <Icon name="book" className="h-4 w-4 text-muted/70" />
           </div>
           <input
             type="text"
@@ -230,49 +296,74 @@ export default function Today() {
               setBookTitle(e.target.value)
               patch({ book_title: e.target.value })
             }}
-            className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[14px] text-slate-100 outline-none focus:border-emerald-400/60"
+            className="mt-1.5 w-full bg-transparent text-[15px] text-cream outline-none placeholder:text-muted/40"
           />
+        </Card>
+        <div className="flex gap-2.5">
+          <div className="flex-1">
+            <NumberTile
+              label="صفحات قرآن"
+              icon="quran"
+              value={log?.quran_pages ?? 0}
+              max={604}
+              onChange={(v) => patch({ quran_pages: v })}
+            />
+          </div>
+          <div className="flex-1">
+            <NumberTile
+              label="صفحات الكتاب"
+              icon="page"
+              value={log?.book_pages ?? 0}
+              max={2000}
+              onChange={(v) => patch({ book_pages: v })}
+            />
+          </div>
         </div>
-        <NumberField
-          label="صفحات الرواية"
-          icon={<Icon name="page" />}
-          value={log?.book_pages ?? 0}
-          step={1}
-          max={2000}
-          onChange={(v) => patch({ book_pages: v })}
-        />
       </Section>
 
       <Section title="الوقت">
-        <NumberField
-          label="مذاكرة"
-          icon={<Icon name="study" />}
-          value={log?.study_minutes ?? 0}
-          step={15}
-          max={1440}
-          suffix="دقيقة"
-          onChange={(v) => patch({ study_minutes: v })}
-        />
-        <NumberField
-          label="لعب"
-          icon={<Icon name="play" />}
-          value={log?.play_minutes ?? 0}
-          step={15}
-          max={1440}
-          suffix="دقيقة"
-          onChange={(v) => patch({ play_minutes: v })}
-        />
+        <div className="flex gap-2.5">
+          <div className="flex-1">
+            <NumberTile
+              label="مذاكرة"
+              icon="study"
+              value={log?.study_minutes ?? 0}
+              step={15}
+              max={1440}
+              unit="دقيقة"
+              onChange={(v) => patch({ study_minutes: v })}
+            />
+          </div>
+          <div className="flex-1">
+            <NumberTile
+              label="لعب"
+              icon="play"
+              value={log?.play_minutes ?? 0}
+              step={15}
+              max={1440}
+              unit="دقيقة"
+              onChange={(v) => patch({ play_minutes: v })}
+            />
+          </div>
+        </div>
       </Section>
 
       <Section title="ملاحظة">
-        <textarea
-          value={log?.note ?? ''}
-          rows={3}
-          placeholder="أي حاجة عايز تسجلها النهارده…"
-          onChange={(e) => patch({ note: e.target.value })}
-          className="w-full resize-none rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-[14px] text-slate-100 outline-none focus:border-emerald-400/60"
-        />
+        <Card className="px-4 py-3">
+          <textarea
+            value={log?.note ?? ''}
+            rows={3}
+            placeholder="اكتب أي حاجة على بالك…"
+            onChange={(e) => patch({ note: e.target.value })}
+            className="w-full resize-none bg-transparent text-[13.5px] leading-7 text-cream outline-none placeholder:text-muted/40"
+          />
+        </Card>
       </Section>
+
+      <p className="px-1 pb-2 text-[10.5px] leading-6 text-muted">
+        {ar(prayersDone(log))} من ٥ صلوات النهارده. الصلوات اللي وقتها عدّى ولسه مش متعلّمة بتظهر بلون
+        مختلف.
+      </p>
     </div>
   )
 }

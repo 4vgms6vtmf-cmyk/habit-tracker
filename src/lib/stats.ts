@@ -1,6 +1,6 @@
-import type { DailyLog } from './types'
-import { BINARY_KEYS } from './types'
-import { addDays, endOfMonth, startOfMonth, startOfWeek, rangeDates } from './date'
+import type { DailyLog, PrayerKey } from './types'
+import { BINARY_KEYS, PRAYERS } from './types'
+import { addDays, endOfMonth, rangeDates, startOfMonth, startOfWeek, weekdayIndex } from './date'
 
 export const SCORE_MAX = BINARY_KEYS.length
 export const GOOD_DAY_MIN = 5
@@ -25,34 +25,92 @@ export function toMap(logs: DailyLog[]): Map<string, DailyLog> {
   return map
 }
 
-export function currentStreak(map: Map<string, DailyLog>, todayIso: string): number {
-  let streak = 0
-  let cursor = todayIso
-  if (!isGoodDay(map.get(cursor))) cursor = addDays(cursor, -1)
-  while (isGoodDay(map.get(cursor))) {
-    streak += 1
-    cursor = addDays(cursor, -1)
+/* A streak tolerates one missed day in any seven, so one bad evening
+   does not wipe out a month of work. */
+function runEndingAt(days: string[], map: Map<string, DailyLog>, endIndex: number): number {
+  let run = 0
+  let misses = 0
+  let counted = 0
+  for (let i = endIndex; i >= 0; i -= 1) {
+    const day = days[i]
+    const log = map.get(day)
+    if (isGoodDay(log)) {
+      run += 1
+      counted += 1
+    } else if (log) {
+      if (misses >= 1) break
+      misses += 1
+      counted += 1
+    } else {
+      break
+    }
+    if (counted > 0 && counted % 7 === 0) misses = 0
   }
-  return streak
+  return run
 }
 
-export function bestStreak(map: Map<string, DailyLog>): number {
-  const good = [...map.keys()].filter((d) => isGoodDay(map.get(d))).sort()
+export function streaks(map: Map<string, DailyLog>, todayIso: string): { current: number; best: number } {
+  const dates = [...map.keys()].sort()
+  if (dates.length === 0) return { current: 0, best: 0 }
+  const days = rangeDates(dates[0], todayIso)
+
   let best = 0
-  let run = 0
-  let prev: string | null = null
-  for (const day of good) {
-    if (prev && addDays(prev, 1) === day) run += 1
-    else run = 1
+  for (let i = 0; i < days.length; i += 1) {
+    if (!isGoodDay(map.get(days[i]))) continue
+    const run = runEndingAt(days, map, i)
     if (run > best) best = run
-    prev = day
   }
-  return best
+
+  let endIndex = days.length - 1
+  if (endIndex >= 0 && !isGoodDay(map.get(days[endIndex]))) endIndex -= 1
+  const current = endIndex >= 0 ? runEndingAt(days, map, endIndex) : 0
+
+  return { current, best }
+}
+
+export function missedPrayers(logs: DailyLog[], todayIso: string): number {
+  return logs
+    .filter((log) => log.log_date < todayIso)
+    .reduce((acc, log) => acc + (5 - prayersDone(log)), 0)
+}
+
+export function weakestPrayer(logs: DailyLog[]): { key: PrayerKey; label: string; pct: number } | null {
+  if (logs.length === 0) return null
+  let weakest: { key: PrayerKey; label: string; pct: number } | null = null
+  for (const prayer of PRAYERS) {
+    const done = logs.filter((log) => log[prayer.key]).length
+    const pct = Math.round((done / logs.length) * 100)
+    if (!weakest || pct < weakest.pct) {
+      weakest = { key: prayer.key, label: prayer.label, pct }
+    }
+  }
+  return weakest
+}
+
+const AR_DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']
+
+export function strongestWeekday(logs: DailyLog[]): string | null {
+  if (logs.length < 7) return null
+  const buckets: { total: number; count: number }[] = AR_DAYS.map(() => ({ total: 0, count: 0 }))
+  for (const log of logs) {
+    const idx = weekdayIndex(log.log_date)
+    buckets[idx].total += dayScore(log)
+    buckets[idx].count += 1
+  }
+  let best = -1
+  let bestAvg = -1
+  buckets.forEach((bucket, index) => {
+    if (bucket.count === 0) return
+    const avg = bucket.total / bucket.count
+    if (avg > bestAvg) {
+      bestAvg = avg
+      best = index
+    }
+  })
+  return best >= 0 ? AR_DAYS[best] : null
 }
 
 export type Totals = {
-  days: number
-  logged: number
   gym: number
   prayers: number
   adhkar: number
@@ -61,25 +119,11 @@ export type Totals = {
   study: number
   play: number
   goodDays: number
-  score: number
 }
 
 export function totals(logs: DailyLog[]): Totals {
-  const t: Totals = {
-    days: logs.length,
-    logged: 0,
-    gym: 0,
-    prayers: 0,
-    adhkar: 0,
-    quran: 0,
-    book: 0,
-    study: 0,
-    play: 0,
-    goodDays: 0,
-    score: 0,
-  }
+  const t: Totals = { gym: 0, prayers: 0, adhkar: 0, quran: 0, book: 0, study: 0, play: 0, goodDays: 0 }
   for (const log of logs) {
-    t.logged += 1
     if (log.gym) t.gym += 1
     t.prayers += prayersDone(log)
     if (log.adhkar) t.adhkar += 1
@@ -87,9 +131,7 @@ export function totals(logs: DailyLog[]): Totals {
     t.book += log.book_pages ?? 0
     t.study += log.study_minutes ?? 0
     t.play += log.play_minutes ?? 0
-    const score = dayScore(log)
-    t.score += score
-    if (score >= GOOD_DAY_MIN) t.goodDays += 1
+    if (isGoodDay(log)) t.goodDays += 1
   }
   return t
 }
@@ -106,20 +148,16 @@ export function monthRange(todayIso: string): { from: string; to: string } {
   return { from: startOfMonth(todayIso), to: endOfMonth(todayIso) }
 }
 
-export type HeatCell = { date: string; score: number; inRange: boolean }
+export type HeatCell = { date: string; score: number; has: boolean }
 
-export function heatmapWeeks(todayIso: string, weeks: number): HeatCell[][] {
+export function heatmap(todayIso: string, weeks: number, map: Map<string, DailyLog>): HeatCell[][] {
   const start = addDays(startOfWeek(todayIso), -(weeks - 1) * 7)
   const dates = rangeDates(start, todayIso)
   const columns: HeatCell[][] = []
   for (let i = 0; i < dates.length; i += 7) {
-    columns.push(dates.slice(i, i + 7).map((d) => ({ date: d, score: 0, inRange: true })))
+    columns.push(
+      dates.slice(i, i + 7).map((date) => ({ date, score: dayScore(map.get(date)), has: map.has(date) })),
+    )
   }
   return columns
-}
-
-export function fillHeat(columns: HeatCell[][], map: Map<string, DailyLog>): HeatCell[][] {
-  return columns.map((col) =>
-    col.map((cell) => ({ ...cell, score: dayScore(map.get(cell.date)), inRange: map.has(cell.date) })),
-  )
 }

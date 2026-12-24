@@ -1,32 +1,31 @@
 export default function SetupNotice() {
   return (
-    <div className="mx-auto min-h-screen max-w-md px-5 py-10">
-      <h1 className="mb-2 text-2xl font-bold text-slate-50">عادتنا</h1>
-      <p className="mb-6 text-sm text-slate-400">محتاجين نوصل الموقع بقاعدة البيانات الأول.</p>
+    <div className="mx-auto min-h-screen w-full max-w-[430px] px-6 py-12">
+      <h1 className="font-display text-[30px] leading-none text-cream">عادتنا</h1>
+      <p className="mt-3 text-[12.5px] leading-6 text-muted">
+        محتاجين نوصل الموقع بقاعدة البيانات الأول.
+      </p>
 
-      <div className="space-y-4 rounded-2xl border border-white/10 bg-white/[0.03] p-4 text-sm leading-7 text-slate-300">
-        <p className="font-semibold text-slate-100">الخطوات:</p>
-        <ol className="list-inside list-decimal space-y-2">
+      <div className="card mt-6 space-y-3 p-4 text-[12.5px] leading-7 text-cream/90">
+        <p className="text-[10.5px] text-muted">الخطوات</p>
+        <ol className="list-inside list-decimal space-y-1.5">
+          <li>اعمل مشروع على supabase.com.</li>
+          <li>شغّل ملف supabase/schema.sql من SQL Editor.</li>
           <li>
-            اعمل حساب ومشروع على <span className="text-emerald-400">supabase.com</span>.
-          </li>
-          <li>من SQL Editor شغّل ملف supabase/schema.sql.</li>
-          <li>
-            من Project Settings → API خد <code className="text-emerald-400">Project URL</code> و{' '}
-            <code className="text-emerald-400">anon public key</code>.
+            من Project Settings → API خد <span dir="ltr">Project URL</span> و{' '}
+            <span dir="ltr">anon public key</span>.
           </li>
           <li>
-            حطهم في المتغيرات دي:
-            <pre className="mt-2 overflow-x-auto rounded-xl bg-slate-900/80 p-3 text-left text-[12px] text-slate-200" dir="ltr">
+            حطهم في <span dir="ltr">.env.production</span>:
+            <pre
+              dir="ltr"
+              className="mt-2 overflow-x-auto rounded-xl bg-ink3/80 p-3 text-left text-[11px] text-cream/80"
+            >
 {`VITE_SUPABASE_URL=https://xxxx.supabase.co
 VITE_SUPABASE_ANON_KEY=eyJhbGciOi...`}
             </pre>
           </li>
         </ol>
-        <p className="text-[12px] text-slate-400">
-          على GitHub: Settings → Secrets and variables → Actions → Variables، ضيف نفس المتغيرين، وبعدها
-          شغّل الـ workflow تاني.
-        </p>
       </div>
     </div>
   )
