@@ -62,7 +62,9 @@ export default function QuranPlayer() {
     if (!audio) return
     audio.pause()
     setPlaying(false)
-    audio.src = active ? surahAudioUrl(active.server, surah) : ''
+    setError(null)
+    if (active) audio.src = surahAudioUrl(active.server, surah)
+    else audio.removeAttribute('src')
   }, [surah, active])
 
   async function toggle() {
@@ -147,7 +149,7 @@ export default function QuranPlayer() {
         onEnded={() => setPlaying(false)}
         onPause={() => setPlaying(false)}
         onError={() => {
-          if (audioRef.current?.src) setError('الملف مش راضي يحمّل')
+          if (audioRef.current?.getAttribute('src')) setError('الملف مش راضي يحمّل')
         }}
         preload="none"
       />
