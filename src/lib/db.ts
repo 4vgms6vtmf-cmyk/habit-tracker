@@ -1,11 +1,17 @@
 import { supabase } from './supabase'
 import type { Challenge, Counter, CounterValue, DailyLog, Profile, Task } from './types'
-import { inviteError, withDetail } from './errors'
+import { dbError, inviteError, isMissingColumn, withDetail } from './errors'
 
 function client() {
   if (!supabase) throw new Error('Supabase مش متظبط')
   return supabase
 }
+
+/** what the database can actually store right now, learned from its answers */
+export const schemaSupport = { taskPrivacy: true }
+
+const TASK_COLUMNS = 'id, created_by, assignee, title, due_date, done, done_at, created_at, is_private'
+const TASK_COLUMNS_OLD = 'id, created_by, assignee, title, due_date, done, done_at, created_at'
 
 /** true when the database has not had the newest migration applied yet */
 function missing(error: { code?: string; message?: string } | null): boolean {
@@ -125,17 +131,27 @@ export async function claimInvite(code: string): Promise<void> {
 /* ---------------- tasks ---------------- */
 
 export async function fetchTasks(): Promise<Task[]> {
-  const { data, error } = await client()
-    .from('tasks')
-    .select('*')
-    .order('done', { ascending: true })
-    .order('due_date', { ascending: true, nullsFirst: false })
-    .order('created_at', { ascending: false })
+  const query = (columns: string) =>
+    client()
+      .from('tasks')
+      .select(columns)
+      .order('done', { ascending: true })
+      .order('due_date', { ascending: true, nullsFirst: false })
+      .order('created_at', { ascending: false })
+
+  let { data, error } = await query(TASK_COLUMNS)
+  if (error && isMissingColumn(error, 'is_private')) {
+    // 003 has not been run yet: the app keeps working, without private tasks
+    schemaSupport.taskPrivacy = false
+    const retry = await query(TASK_COLUMNS_OLD)
+    data = retry.data
+    error = retry.error
+  }
   if (error) {
     if (missing(error)) return []
-    throw error
+    throw dbError(error, { fallback: 'مش قادر أجيب المهام', sql: 3 })
   }
-  return (data ?? []) as Task[]
+  return ((data ?? []) as unknown as Task[]).map((task) => ({ ...task, is_private: Boolean(task.is_private) }))
 }
 
 export async function createTask(input: {
@@ -144,9 +160,19 @@ export async function createTask(input: {
   assignee: string | null
   created_by: string
   is_private: boolean
-}): Promise<void> {
+}): Promise<{ privateStored: boolean }> {
   const { error } = await client().from('tasks').insert(input)
-  if (error) throw error
+  if (!error) return { privateStored: input.is_private }
+
+  if (isMissingColumn(error, 'is_private')) {
+    // the column is not there yet — save the task anyway and say so plainly
+    schemaSupport.taskPrivacy = false
+    const { title, due_date, assignee, created_by } = input
+    const retry = await client().from('tasks').insert({ title, due_date, assignee, created_by })
+    if (retry.error) throw dbError(retry.error, { fallback: 'مش قادر أضيف المهمة', sql: 3 })
+    return { privateStored: false }
+  }
+  throw dbError(error, { fallback: 'مش قادر أضيف المهمة', sql: 3 })
 }
 
 export async function setTaskDone(id: string, done: boolean): Promise<void> {
@@ -154,12 +180,12 @@ export async function setTaskDone(id: string, done: boolean): Promise<void> {
     .from('tasks')
     .update({ done, done_at: done ? new Date().toISOString() : null })
     .eq('id', id)
-  if (error) throw error
+  if (error) throw dbError(error, { fallback: 'مش قادر أحدّث المهمة', sql: 3 })
 }
 
 export async function deleteTask(id: string): Promise<void> {
   const { error } = await client().from('tasks').delete().eq('id', id)
-  if (error) throw error
+  if (error) throw dbError(error, { fallback: 'مش قادر أمسح المهمة', sql: 3 })
 }
 
 /* ---------------- counters ---------------- */
@@ -185,7 +211,7 @@ export async function createCounter(input: {
   position: number
 }): Promise<void> {
   const { error } = await client().from('counters').insert(input)
-  if (error) throw error
+  if (error) throw dbError(error, { fallback: 'مش قادر أضيف العداد', sql: 3 })
 }
 
 export async function deleteCounter(id: string): Promise<void> {
@@ -217,7 +243,7 @@ export async function setCounterValue(
       { counter_id: counterId, user_id: userId, log_date: date, value, updated_at: new Date().toISOString() },
       { onConflict: 'counter_id,log_date' },
     )
-  if (error) throw error
+  if (error) throw dbError(error, { fallback: 'مش قادر أحفظ الرقم', sql: 3 })
 }
 
 /* ---------------- challenges ---------------- */
@@ -230,7 +256,7 @@ export async function fetchChallenges(): Promise<Challenge[]> {
     .limit(40)
   if (error) {
     if (missing(error)) return []
-    throw error
+    throw dbError(error, { fallback: 'مش قادر أجيب التحديات', sql: 4 })
   }
   return (data ?? []) as Challenge[]
 }
@@ -253,10 +279,7 @@ export async function createChallenge(input: {
     starts_on: input.startsOn,
     ends_on: input.endsOn,
   })
-  if (error) {
-    if (missing(error)) throw new Error('لازم تشغّل migration 004 الأول')
-    throw error
-  }
+  if (error) throw dbError(error, { fallback: 'مش قادر أبعت التحدي', sql: 4 })
 }
 
 export async function respondChallenge(id: string, accept: boolean): Promise<void> {
@@ -264,10 +287,10 @@ export async function respondChallenge(id: string, accept: boolean): Promise<voi
     .from('challenges')
     .update({ status: accept ? 'active' : 'declined', accepted_at: new Date().toISOString() })
     .eq('id', id)
-  if (error) throw error
+  if (error) throw dbError(error, { fallback: 'مش قادر أرد على التحدي', sql: 4 })
 }
 
 export async function deleteChallenge(id: string): Promise<void> {
   const { error } = await client().from('challenges').delete().eq('id', id)
-  if (error) throw error
+  if (error) throw dbError(error, { fallback: 'مش قادر أمسح التحدي', sql: 4 })
 }

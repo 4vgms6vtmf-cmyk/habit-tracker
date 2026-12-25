@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../lib/auth'
-import { createTask, deleteTask, fetchProfiles, fetchTasks, setTaskDone } from '../lib/db'
+import { createTask, deleteTask, fetchProfiles, fetchTasks, schemaSupport, setTaskDone } from '../lib/db'
 import type { Assignee, Profile, Task } from '../lib/types'
 import { DEFAULT_TZ, ar, formatDue, prettyDate, todayStr } from '../lib/date'
 import Card from '../components/Card'
@@ -66,7 +66,7 @@ export default function Tasks() {
     setError(null)
     try {
       const target = assignee === 'me' ? user.id : assignee === 'friend' ? partner?.id ?? null : null
-      await createTask({
+      const { privateStored } = await createTask({
         title: title.trim(),
         due_date: due || null,
         assignee: isPrivate ? user.id : target,
@@ -78,6 +78,8 @@ export default function Tasks() {
       setIsPrivate(false)
       setComposerOpen(false)
       setTasks(await fetchTasks())
+      if (isPrivate && !privateStored)
+        setError('المهمة اتحفظت عادية — صاحبك هيشوفها. عشان «خاصة بيا» تشتغل لازم تشغّل ملف SQL رقم ٣.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'مش قادر أضيف المهمة')
     } finally {
@@ -184,6 +186,11 @@ export default function Tasks() {
           />
         </div>
 
+        {!schemaSupport.taskPrivacy ? (
+          <p className="mt-2 rounded-2xl border border-line/70 px-3 py-2 text-[10.5px] leading-relaxed text-muted">
+            «خاصة بيا» محتاجة تشغيل ملف SQL رقم ٣ في Supabase. لحد ساعتها المهام بتتحفظ عادية.
+          </p>
+        ) : (
         <button
           type="button"
           onClick={() => {
@@ -202,6 +209,7 @@ export default function Tasks() {
           </span>
           <span className={`h-1.5 w-1.5 rounded-full ${isPrivate ? 'bg-gold' : 'bg-white/15'}`} />
         </button>
+        )}
 
         <button
           type="button"

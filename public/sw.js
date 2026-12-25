@@ -1,7 +1,7 @@
-/* Minimal service worker: makes the app installable and keeps navigations
-   network-first so a new deploy shows up immediately. */
-self.addEventListener('install', () => self.skipWaiting())
-self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
+/* Minimal service worker: it makes the app installable and does nothing else.
+   It caches no files and never takes over or reloads a page that is already
+   open — a new version simply applies the next time the app is opened, which
+   is what keeps a long session from reloading under the user. */
 self.addEventListener('fetch', () => {
-  /* no caching: let every request go straight to the network */
+  /* no caching: every request goes straight to the network */
 })

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { surahAudioUrl } from './audio'
 
@@ -23,11 +23,48 @@ type PlayerState = {
 
 const PlayerContext = createContext<PlayerState | null>(null)
 
+const LAST_KEY = 'habit:quran-last'
+
+/** the last surah survives a reload, so the mini player never starts from nothing */
+function loadLast(): Track | null {
+  try {
+    const raw = window.localStorage.getItem(LAST_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Track
+    if (!parsed || typeof parsed.surah !== 'number' || typeof parsed.server !== 'string') return null
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+function saveLast(track: Track | null) {
+  try {
+    if (track) window.localStorage.setItem(LAST_KEY, JSON.stringify(track))
+    else window.localStorage.removeItem(LAST_KEY)
+  } catch {
+    /* private mode: playing still works, it just forgets */
+  }
+}
+
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const audioRef = useRef<HTMLAudioElement | null>(null)
-  const [track, setTrack] = useState<Track | null>(null)
+  const [track, setTrack] = useState<Track | null>(() => loadLast())
   const [playing, setPlaying] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    saveLast(track)
+  }, [track])
+
+  // after a reload the same surah is loaded and paused, one tap away
+  useEffect(() => {
+    const audio = audioRef.current
+    const last = loadLast()
+    if (!audio || !last) return
+    const src = surahAudioUrl(last.server, last.surah)
+    if (audio.getAttribute('src') !== src) audio.src = src
+  }, [])
 
   const start = useCallback((next: Track) => {
     const audio = audioRef.current
