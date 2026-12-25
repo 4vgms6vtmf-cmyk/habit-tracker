@@ -1,4 +1,5 @@
 import { Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import MiniPlayer from './components/MiniPlayer'
 import NavBar from './components/NavBar'
 import Today from './screens/Today'
 import Tasks from './screens/Tasks'
@@ -15,6 +16,7 @@ function Shell() {
   return (
     <div className="mx-auto w-full max-w-[430px] px-4 pb-28 pt-4 md:max-w-[680px] lg:grid lg:max-w-[1320px] lg:grid-cols-[148px_minmax(0,1fr)] lg:items-start lg:gap-10 lg:px-8 lg:pb-16 lg:pt-8">
       <NavBar />
+      <MiniPlayer />
       <main className="min-w-0">
         <Outlet />
       </main>

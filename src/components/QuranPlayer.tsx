@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import Card from './Card'
 import Icon from './Icon'
 import {
   RECITER_STORAGE_KEY,
   fetchReciters,
   fetchSurahs,
-  surahAudioUrl,
   type Reciter,
   type Surah,
 } from '../lib/audio'
+import { usePlayer } from '../lib/player'
 
 function pickReciter(list: Reciter[]): Reciter | null {
   if (list.length === 0) return null
@@ -23,13 +23,12 @@ function pickReciter(list: Reciter[]): Reciter | null {
 }
 
 export default function QuranPlayer() {
+  const { track, playing, error, select, play, toggle } = usePlayer()
   const [surahs, setSurahs] = useState<Surah[]>([])
   const [reciters, setReciters] = useState<Reciter[]>([])
-  const [surah, setSurah] = useState(1)
-  const [reciter, setReciter] = useState<number | null>(null)
-  const [playing, setPlaying] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const [surah, setSurah] = useState(track?.surah ?? 1)
+  const [reciterId, setReciterId] = useState<number | null>(track?.reciterId ?? null)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -38,52 +37,47 @@ export default function QuranPlayer() {
         if (alive) setSurahs(list)
       })
       .catch(() => {
-        if (alive) setError('مش قادر أجيب قايمة السور')
+        if (alive) setLoadError('مش قادر أجيب قايمة السور')
       })
     fetchReciters()
       .then((list) => {
         if (!alive) return
         setReciters(list)
-        setReciter((current) => current ?? pickReciter(list)?.id ?? null)
+        setReciterId((current) => current ?? pickReciter(list)?.id ?? null)
       })
       .catch(() => {
-        if (alive) setError('مش قادر أجيب قايمة القراء')
+        if (alive) setLoadError('مش قادر أجيب قايمة القراء')
       })
     return () => {
       alive = false
     }
   }, [])
 
-  const current = surahs.find((item) => item.number === surah)
-  const active = reciters.find((item) => item.id === reciter) ?? null
-
   useEffect(() => {
-    const audio = audioRef.current
-    if (!audio) return
-    audio.pause()
-    setPlaying(false)
-    setError(null)
-    if (active) audio.src = surahAudioUrl(active.server, surah)
-    else audio.removeAttribute('src')
-  }, [surah, active])
+    if (!track) return
+    setSurah(track.surah)
+    setReciterId(track.reciterId)
+  }, [track])
 
-  async function toggle() {
-    const audio = audioRef.current
-    if (!audio || !active) return
-    setError(null)
-    if (playing) {
-      audio.pause()
-      setPlaying(false)
-      return
+  const current = surahs.find((item) => item.number === surah)
+  const active = reciters.find((item) => item.id === reciterId) ?? null
+  const isCurrent = Boolean(track && track.surah === surah && track.reciterId === reciterId)
+
+  function payloadFor(nextSurah: number, reciter: Reciter) {
+    return {
+      surah: nextSurah,
+      surahName: surahs.find((item) => item.number === nextSurah)?.name ?? `سورة ${nextSurah}`,
+      reciterId: reciter.id,
+      reciterName: reciter.name,
+      server: reciter.server,
     }
-    try {
-      if (!audio.src) audio.src = surahAudioUrl(active.server, surah)
-      await audio.play()
-      setPlaying(true)
-    } catch {
-      setError('المتصفح منع التشغيل، جرّب تضغط تاني')
-      setPlaying(false)
-    }
+  }
+
+  function onToggle() {
+    if (!active) return
+    const payload = payloadFor(surah, active)
+    if (isCurrent) toggle()
+    else play(payload)
   }
 
   return (
@@ -96,19 +90,27 @@ export default function QuranPlayer() {
         </div>
         <button
           type="button"
-          onClick={() => void toggle()}
+          onClick={onToggle}
           disabled={!active}
-          aria-label={playing ? 'وقف' : 'شغّل'}
+          aria-label={playing && isCurrent ? 'وقف' : 'شغّل'}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line text-cream active:bg-white/[0.04] disabled:opacity-40"
         >
-          <Icon name={playing ? 'pauseMedia' : 'playMedia'} className="h-4 w-4" strokeWidth={1.8} />
+          <Icon
+            name={playing && isCurrent ? 'pauseMedia' : 'playMedia'}
+            className="h-4 w-4"
+            strokeWidth={1.8}
+          />
         </button>
       </div>
 
       <div className="mt-2.5 flex flex-col gap-2 sm:flex-row">
         <select
           value={surah}
-          onChange={(e) => setSurah(Number(e.target.value))}
+          onChange={(e) => {
+            const value = Number(e.target.value)
+            setSurah(value)
+            if (active && track) select(payloadFor(value, active))
+          }}
           aria-label="السورة"
           className="min-w-0 flex-1 rounded-xl border border-line bg-ink3/70 px-2 py-1.5 text-[11px] text-cream outline-none"
         >
@@ -120,15 +122,17 @@ export default function QuranPlayer() {
         </select>
 
         <select
-          value={reciter ?? ''}
+          value={reciterId ?? ''}
           onChange={(e) => {
-            const next = Number(e.target.value)
-            setReciter(next)
+            const value = Number(e.target.value)
+            const reciter = reciters.find((item) => item.id === value) ?? null
+            setReciterId(value)
             try {
-              localStorage.setItem(RECITER_STORAGE_KEY, String(next))
+              localStorage.setItem(RECITER_STORAGE_KEY, String(value))
             } catch {
               /* ignore */
             }
+            if (reciter && track) select(payloadFor(surah, reciter))
           }}
           aria-label="القارئ"
           className="min-w-0 flex-1 rounded-xl border border-line bg-ink3/70 px-2 py-1.5 text-[11px] text-cream outline-none sm:max-w-[190px]"
@@ -142,17 +146,7 @@ export default function QuranPlayer() {
         </select>
       </div>
 
-      {error ? <p className="mt-2 text-[10.5px] text-rose">{error}</p> : null}
-
-      <audio
-        ref={audioRef}
-        onEnded={() => setPlaying(false)}
-        onPause={() => setPlaying(false)}
-        onError={() => {
-          if (audioRef.current?.getAttribute('src')) setError('الملف مش راضي يحمّل')
-        }}
-        preload="none"
-      />
+      {loadError || error ? <p className="mt-2 text-[10.5px] text-rose">{loadError ?? error}</p> : null}
     </Card>
   )
 }
