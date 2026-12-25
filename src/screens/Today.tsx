@@ -14,7 +14,7 @@ import {
 } from '../lib/db'
 import { emptyLog, PRAYERS } from '../lib/types'
 import type { Counter, DailyLog, PrayerKey, Profile, Task } from '../lib/types'
-import { DEFAULT_TZ, addDays, ar, formatDue, minutesInZone, prettyDate, todayStr } from '../lib/date'
+import { DEFAULT_TZ, addDays, ar, minutesInZone, prettyDate, todayStr } from '../lib/date'
 import { getTimings, nextPrayer, prayerSlots } from '../lib/prayerTimes'
 import { ADHAN_STORAGE_KEY, ADHAN_URL } from '../lib/audio'
 import Pomodoro from '../components/Pomodoro'
@@ -247,9 +247,7 @@ export default function Today() {
     isha: Boolean(log?.isha),
   }
 
-  const todayTasks = tasks
-    .filter((task) => !task.due_date || task.due_date <= today)
-    .slice(0, 4)
+  const todayTasks = tasks.slice(0, 4)
 
   const assigneeLabel = (task: Task) => {
     if (!task.assignee) return 'الاتنين'
@@ -372,11 +370,7 @@ export default function Today() {
                 key={task.id}
                 title={task.title}
                 done={false}
-                meta={[
-                  assigneeLabel(task),
-                  task.due_date ? formatDue(task.due_date, today) : '',
-                ].filter(Boolean)}
-                overdue={Boolean(task.due_date && task.due_date < today)}
+                meta={[assigneeLabel(task)]}
                 isPrivate={task.is_private}
                 onToggle={() => void complete(task)}
                 onDelete={() => void complete(task)}
