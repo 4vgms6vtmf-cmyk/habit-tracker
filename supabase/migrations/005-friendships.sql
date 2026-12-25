@@ -143,8 +143,13 @@ drop policy if exists daily_logs_delete on public.daily_logs;
 create policy daily_logs_delete on public.daily_logs for delete to authenticated
   using (user_id = auth.uid());
 
--- ---------- 6. challenges: challenge any friend ----------
+-- ---------- 6. challenges: challenge any friend, with a target ----------
 alter table public.challenges enable row level security;
+
+-- the creator sets metric + days + target (e.g. 5 hours of study in 7 days);
+-- the other side only accepts or declines
+alter table public.challenges
+  add column if not exists target int not null default 0;
 
 drop policy if exists challenges_insert on public.challenges;
 create policy challenges_insert on public.challenges for insert to authenticated
