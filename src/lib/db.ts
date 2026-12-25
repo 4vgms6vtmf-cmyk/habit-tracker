@@ -246,6 +246,57 @@ export async function setCounterValue(
   if (error) throw dbError(error, { fallback: 'مش قادر أحفظ الرقم', sql: 3 })
 }
 
+/* ---------------- friends ---------------- */
+
+export async function fetchFriends(myId: string): Promise<Profile[]> {
+  const { data, error } = await client().from('friendships').select('user_a, user_b, created_at')
+
+  if (error) {
+    if (!missing(error)) throw dbError(error, { fallback: 'مش قادر أجيب الأصحاب', sql: 5 })
+    // 005 has not been run yet: fall back to the single partner link
+    const profiles = await fetchProfiles()
+    return profiles.filter((person) => person.id !== myId && person.partner_id === myId)
+  }
+
+  const ids = new Set<string>()
+  for (const row of (data ?? []) as { user_a: string; user_b: string }[]) {
+    const other = row.user_a === myId ? row.user_b : row.user_a
+    if (other && other !== myId) ids.add(other)
+  }
+  if (ids.size === 0) return []
+
+  const profiles = await fetchProfiles()
+  return profiles.filter((person) => ids.has(person.id))
+}
+
+export type InviteLink = {
+  code: string
+  created_at: string
+  used_at: string | null
+  used_by: string | null
+}
+
+export async function fetchInvites(): Promise<InviteLink[]> {
+  const { data, error } = await client()
+    .from('invites')
+    .select('code, created_at, used_at, used_by')
+    .order('created_at', { ascending: false })
+    .limit(30)
+  if (error) {
+    if (missing(error)) return []
+    throw dbError(error, { fallback: 'مش قادر أجيب اللينكات', sql: 5 })
+  }
+  return (data ?? []) as InviteLink[]
+}
+
+export async function revokeInvite(code: string): Promise<void> {
+  const { error } = await client().rpc('revoke_invite', { invite_code: code })
+  if (error) {
+    const mapped = inviteError(error.message, 'مش قادر ألغي اللينك')
+    throw withDetail(mapped.message, mapped.detail)
+  }
+}
+
 /* ---------------- challenges ---------------- */
 
 export async function fetchChallenges(): Promise<Challenge[]> {

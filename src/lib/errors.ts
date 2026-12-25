@@ -8,6 +8,7 @@ const INVITE_ERRORS: [string, string][] = [
   ['host_already_linked', 'صاحب الدعوة مربوط بشخص تاني.'],
   ['permission denied', 'مفيش صلاحية. جرّب تسجّل دخول تاني.'],
   ['does not exist', 'قاعدة البيانات لسه محتاجة تحديث.'],
+  ['already_friends', 'إنت وهو أصحاب خلاص.'],
 ]
 
 /** Arabic line for the user + the raw database text for diagnosis. */
@@ -31,6 +32,7 @@ export function withDetail(message: string, detail: string): Error {
 const SQL_NOTE: Record<number, string> = {
   3: 'محتاج تشغّل ملف SQL رقم ٣ في Supabase (003-counters-tasks-location.sql) وبعدها جرّب تاني.',
   4: 'محتاج تشغّل ملف SQL رقم ٤ في Supabase (004-challenges.sql) وبعدها جرّب تاني.',
+  5: 'محتاج تشغّل ملف SQL رقم ٥ في Supabase (005-friendships.sql) وبعدها جرّب تاني.',
 }
 
 type DbLike = { code?: string; message?: string; details?: string; hint?: string }
@@ -58,7 +60,7 @@ export function isMissingColumn(error: unknown, column?: string): boolean {
 }
 
 /** Arabic line for any database failure that reaches the screen, plus the raw text. */
-export function dbError(error: unknown, hint: { fallback: string; sql?: 3 | 4 }): Error {
+export function dbError(error: unknown, hint: { fallback: string; sql?: 3 | 4 | 5 }): Error {
   const { code, message } = dbText(error)
   const text = `${message ?? ''}`.toLowerCase()
   const note = hint.sql ? SQL_NOTE[hint.sql] : 'قاعدة البيانات محتاجة تحديث من Supabase.'
