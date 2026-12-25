@@ -248,7 +248,7 @@ export default function Today() {
     <div>
       <header className="mb-5 flex items-start justify-between px-1 pt-1">
         <div>
-          <h1 className="font-display text-[27px] leading-none text-cream">عادتنا</h1>
+          <h1 className="font-display text-[27px] leading-none text-cream lg:text-[31px]">عادتنا</h1>
           <p className="mt-2 text-[11px] text-muted">{prettyDate(today)}</p>
         </div>
         <div className="flex flex-col items-end gap-1.5">
@@ -269,8 +269,10 @@ export default function Today() {
         </div>
       ) : null}
 
-      <Card className="mb-6 px-4 pb-4 pt-5">
-        <PrayerRing slots={slots} checked={checked} nowMin={nowMin} next={next} />
+      <div className="lg:grid lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)] lg:items-start lg:gap-x-10">
+        <div className="lg:sticky lg:top-8">
+          <Card className="mb-6 px-4 pb-4 pt-5 lg:mb-0">
+            <PrayerRing slots={slots} checked={checked} nowMin={nowMin} next={next} />
 
         <p className="mt-4 flex items-center justify-center gap-1.5 text-[10px] text-muted">
           <Icon name="pin" className="h-3 w-3" />
@@ -312,9 +314,12 @@ export default function Today() {
             )
           })}
         </div>
-      </Card>
+          </Card>
+        </div>
 
+        <div className="lg:grid lg:grid-cols-2 lg:gap-x-10 lg:content-start">
       <Section
+        className="lg:col-span-2"
         title="مهام النهارده"
         action={
           <Link to="/tasks" className="text-[10px] text-gold">
@@ -456,7 +461,7 @@ export default function Today() {
         </Section>
       ) : null}
 
-      <Section title="ملاحظة">
+      <Section title="ملاحظة" className="lg:col-span-2">
         <Card className="px-4 py-3">
           <textarea
             value={log?.note ?? ''}
@@ -468,7 +473,10 @@ export default function Today() {
         </Card>
       </Section>
 
-      <p className="px-1 pb-2 text-[10.5px] leading-6 text-muted">
+        </div>
+      </div>
+
+      <p className="px-1 pb-2 text-[10.5px] leading-6 text-muted lg:mt-2">
         {ar(prayersDone(log))} من ٥ صلوات النهارده. الصلوات اللي وقتها عدّى ولسه مش متعلّمة بتظهر بلون
         مختلف.
       </p>

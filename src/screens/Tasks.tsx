@@ -104,13 +104,15 @@ export default function Tasks() {
   return (
     <div>
       <header className="mb-5 px-1 pt-1">
-        <h1 className="font-display text-[27px] leading-none text-cream">المهام</h1>
+        <h1 className="font-display text-[27px] leading-none text-cream lg:text-[31px]">المهام</h1>
         <p className="mt-2 text-[11px] text-muted">
           {prettyDate(today)} · {ar(open.length)} مفتوحة
         </p>
       </header>
 
-      <Card className="mb-6 p-4">
+      <div className="lg:grid lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)] lg:items-start lg:gap-x-10">
+      <div className="lg:sticky lg:top-8">
+      <Card className="mb-6 p-4 lg:mb-0">
         <input
           type="text"
           value={title}
@@ -189,7 +191,9 @@ export default function Tasks() {
       </Card>
 
       {error ? <p className="mb-4 px-1 text-[12px] text-rose">{error}</p> : null}
+      </div>
 
+      <div>
       <Section title="النهارده">
         {todayOpen.length === 0 ? (
           <p className="px-1 text-[12px] text-muted">مفيش حاجة مفتوحة النهارده.</p>
@@ -243,6 +247,9 @@ export default function Tasks() {
           </Card>
         </Section>
       ) : null}
+
+      </div>
+      </div>
 
       {loading ? <p className="px-1 text-[12px] text-muted">بنحمل…</p> : null}
     </div>

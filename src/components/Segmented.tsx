@@ -3,14 +3,20 @@ export default function Segmented<T extends string>({
   value,
   onChange,
   label,
+  className = '',
 }: {
   options: { value: T; label: string }[]
   value: T
   onChange: (next: T) => void
   label: string
+  className?: string
 }) {
   return (
-    <div role="group" aria-label={label} className="flex gap-1 rounded-full border border-line bg-ink3/60 p-1">
+    <div
+      role="group"
+      aria-label={label}
+      className={`flex gap-1 rounded-full border border-line bg-ink3/60 p-1 ${className}`}
+    >
       {options.map((option) => (
         <button
           key={option.value}

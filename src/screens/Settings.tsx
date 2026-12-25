@@ -268,10 +268,11 @@ export default function Settings() {
   return (
     <div>
       <header className="mb-5 px-1 pt-1">
-        <h1 className="font-display text-[27px] leading-none text-cream">الإعدادات</h1>
+        <h1 className="font-display text-[27px] leading-none text-cream lg:text-[31px]">الإعدادات</h1>
         <p className="mt-2 text-[11px] text-muted">{user?.email}</p>
       </header>
 
+      <div className="lg:columns-2 lg:gap-10 [&>section]:break-inside-avoid">
       {profile ? (
         <>
           <Section title="عنك">
@@ -558,6 +559,8 @@ export default function Settings() {
           تسجيل خروج
         </button>
       </Section>
+
+      </div>
 
       <p className="px-1 pb-2 text-[10.5px] leading-6 text-muted">
         بياناتكم محفوظة على Supabase، وكل واحد بيقدر يكتب بياناته هو بس. بعد ما تعملوا الحسابين اقفلوا

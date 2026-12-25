@@ -91,13 +91,14 @@ export default function History() {
   return (
     <div>
       <header className="mb-5 px-1 pt-1">
-        <h1 className="font-display text-[27px] leading-none text-cream">التاريخ</h1>
+        <h1 className="font-display text-[27px] leading-none text-cream lg:text-[31px]">التاريخ</h1>
         <p className="mt-2 text-[11px] text-muted">{monthLabel(today)}</p>
       </header>
 
       {error ? <p className="mb-4 px-1 text-[12px] text-rose">{error}</p> : null}
 
-      <div className="mb-6 flex gap-2.5">
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,360px)] lg:items-start lg:gap-x-10">
+      <div className="mb-6 flex gap-2.5 lg:col-start-2 lg:row-start-1 lg:flex-col">
         <Card className="flex-1 border-gold/25 p-4">
           <p className="text-[10.5px] text-muted">ستريك دلوقتي</p>
           <p className="mt-2 font-display text-[34px] leading-none text-gold">{ar(current)}</p>
@@ -110,8 +111,8 @@ export default function History() {
         </Card>
       </div>
 
-      <Section title="آخر ١٣ أسبوع">
-        <Card className="px-3 py-4">
+      <Section title="آخر ١٣ أسبوع" className="lg:col-start-1 lg:row-start-1">
+        <Card className="px-3 py-4 lg:max-w-[620px]">
           <div className="flex gap-1.5">
             <div className="flex flex-col gap-1">
               {WEEK_LABELS.map((label, index) => (
@@ -141,7 +142,7 @@ export default function History() {
         </Card>
       </Section>
 
-      <Section title="اللي بيحصل فعلاً">
+      <Section title="اللي بيحصل فعلاً" className="lg:col-start-1 lg:row-start-2">
         <Card className="divide-y divide-line px-4">
           <div className="flex items-center justify-between py-3">
             <span className="text-[12px] text-muted">صلوات فاتت من غير تعليم</span>
@@ -164,7 +165,7 @@ export default function History() {
         </Card>
       </Section>
 
-      <Section title="إجماليات">
+      <Section title="إجماليات" className="lg:col-start-2 lg:row-start-2">
         <Card className="px-4">
           <div className="flex items-center justify-between border-b border-line py-2.5 text-[10px] text-muted">
             <span />
@@ -180,6 +181,8 @@ export default function History() {
           ))}
         </Card>
       </Section>
+
+      </div>
 
       <p className="px-1 pb-2 text-[10.5px] leading-6 text-muted">
         اليوم الكامل = ٥ من ٧ (الجيم + الصلوات الخمس + الأذكار). الستريك بيتسامح في يوم واحد كل أسبوع،

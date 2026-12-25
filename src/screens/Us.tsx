@@ -145,7 +145,7 @@ export default function Us() {
     return (
       <div>
         <header className="mb-5 px-1 pt-1">
-          <h1 className="font-display text-[27px] leading-none text-cream">إحنا</h1>
+          <h1 className="font-display text-[27px] leading-none text-cream lg:text-[31px]">إحنا</h1>
           <p className="mt-2 text-[11px] text-muted">{prettyDate(today)}</p>
         </header>
         <InviteCard
@@ -165,11 +165,12 @@ export default function Us() {
   return (
     <div>
       <header className="mb-5 px-1 pt-1">
-        <h1 className="font-display text-[27px] leading-none text-cream">إحنا</h1>
+        <h1 className="font-display text-[27px] leading-none text-cream lg:text-[31px]">إحنا</h1>
         <p className="mt-2 text-[11px] text-muted">{prettyDate(today)}</p>
       </header>
 
-      <div className="mb-6 flex gap-2.5">
+      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)] lg:items-start lg:gap-x-10">
+      <div className="mb-6 flex gap-2.5 lg:col-start-1 lg:row-start-1">
         {[
           { name: myName, log: myToday, mine: true },
           { name: theirName, log: theirToday, mine: false },
@@ -187,8 +188,9 @@ export default function Us() {
         ))}
       </div>
 
-      <Section title="المقارنة">
+      <Section title="المقارنة" className="lg:col-start-1 lg:row-start-2">
         <Segmented
+          className="lg:max-w-[320px]"
           label="الفترة"
           value={period}
           onChange={setPeriod}
@@ -244,7 +246,7 @@ export default function Us() {
         </div>
       </Section>
 
-      <Section title="آخر ٧ أيام">
+      <Section title="آخر ٧ أيام" className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
         <Card className="px-4 py-4">
           <div className="flex items-end justify-between gap-1.5">
             {last7.map((day) => {
@@ -252,7 +254,7 @@ export default function Us() {
               const theirs = dayScore(theirMap.get(day))
               return (
                 <div key={day} className="flex flex-1 flex-col items-center gap-1.5">
-                  <div className="flex h-14 w-full items-end justify-center gap-0.5">
+                  <div className="flex h-14 w-full items-end justify-center gap-0.5 lg:h-24">
                     <span
                       className="w-1.5 rounded-t-[2px] bg-gold"
                       style={{ height: `${Math.max(3, (mine / SCORE_MAX) * 100)}%` }}
@@ -281,6 +283,7 @@ export default function Us() {
           </div>
         </Card>
       </Section>
+      </div>
     </div>
   )
 }
