@@ -92,6 +92,7 @@ export type CounterValue = {
 }
 
 export type Challenge = {
+  target: number
   id: string
   created_by: string
   opponent_id: string

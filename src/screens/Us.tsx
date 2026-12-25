@@ -5,12 +5,16 @@ import {
   createInvite,
   deleteChallenge,
   fetchChallenges,
+  fetchFriends,
+  fetchInvites,
   fetchLogs,
   fetchOpenInvite,
   fetchProfiles,
   fetchTasks,
   respondChallenge,
+  revokeInvite,
 } from '../lib/db'
+import type { InviteLink } from '../lib/db'
 import type { Challenge, DailyLog, Profile, Task } from '../lib/types'
 import {
   DEFAULT_TZ,
@@ -56,6 +60,27 @@ function metricText(metric: Challenge['metric'], value: number): string {
   return metric === 'study' ? formatMinutes(value) : ar(value)
 }
 
+const TARGET_UNITS: Record<Challenge['metric'], { unit: string; hours?: boolean }> = {
+  study: { unit: 'ساعة', hours: true },
+  quran: { unit: 'صفحة' },
+  gym: { unit: 'يوم' },
+  prayers: { unit: 'صلاة' },
+}
+
+/** the target is stored in the same unit the metric is measured in */
+function targetValue(metric: Challenge['metric'], raw: string): number {
+  const number = Number(raw.replace(/[^0-9]/g, ''))
+  if (!number) return 0
+  return metric === 'study' ? number * 60 : number
+}
+
+function targetText(challenge: Challenge): string {
+  const units = TARGET_UNITS[challenge.metric]
+  if (!challenge.target) return ''
+  const value = units.hours ? challenge.target / 60 : challenge.target
+  return `${ar(value)} ${units.unit}`
+}
+
 function buildLink(code: string): string {
   const { origin, pathname } = window.location
   return `${origin}${pathname}#/join/${code}`
@@ -79,11 +104,14 @@ export default function Us() {
   const logFrom = addDays(today, -90)
 
   const [me, setMe] = useState<Profile | null>(null)
+  const [friends, setFriends] = useState<Profile[]>([])
   const [partner, setPartner] = useState<Profile | null>(null)
   const [myLogs, setMyLogs] = useState<DailyLog[]>([])
   const [theirLogs, setTheirLogs] = useState<DailyLog[]>([])
+  const [friendLogs, setFriendLogs] = useState<Record<string, DailyLog[]>>({})
   const [tasks, setTasks] = useState<Task[]>([])
   const [challenges, setChallenges] = useState<Challenge[]>([])
+  const [invites, setInvites] = useState<InviteLink[]>([])
   const [period, setPeriod] = useState<'week' | 'month'>('week')
   const [link, setLink] = useState<string | null>(null)
   const [inviteBusy, setInviteBusy] = useState(false)
@@ -93,6 +121,7 @@ export default function Us() {
   const [newOpen, setNewOpen] = useState(false)
   const [newMetric, setNewMetric] = useState<Challenge['metric']>('study')
   const [newDays, setNewDays] = useState(7)
+  const [newTarget, setNewTarget] = useState('')
   const [challengeBusy, setChallengeBusy] = useState(false)
   const [challengeError, setChallengeError] = useState<string | null>(null)
 
@@ -102,19 +131,37 @@ export default function Us() {
     ;(async () => {
       const profiles = await fetchProfiles()
       const mine = profiles.find((p) => p.id === user.id) ?? null
-      const other = profiles.find((p) => p.id !== user.id) ?? null
+      const list = await fetchFriends(user.id).catch(() => [] as Profile[])
+      let stored: string | null = null
+      try {
+        stored = window.localStorage.getItem('habit:friend')
+      } catch {
+        stored = null
+      }
+      const other = list.find((person) => person.id === stored) ?? list[0] ?? null
       if (!alive) return
       setMe(mine)
+      setFriends(list)
       setPartner(other)
-      const [a, b, t, c] = await Promise.all([
+      const [a, all, t, c] = await Promise.all([
         fetchLogs(user.id, logFrom, today),
-        other ? fetchLogs(other.id, logFrom, today) : Promise.resolve([] as DailyLog[]),
+        Promise.all(list.map((person) => fetchLogs(person.id, logFrom, today).catch(() => [] as DailyLog[]))),
         fetchTasks().catch(() => [] as Task[]),
         fetchChallenges().catch(() => [] as Challenge[]),
       ])
+      fetchInvites()
+        .then((rows) => {
+          if (alive) setInvites(rows)
+        })
+        .catch(() => undefined)
       if (!alive) return
+      const byFriend: Record<string, DailyLog[]> = {}
+      list.forEach((person, index) => {
+        byFriend[person.id] = all[index] ?? []
+      })
+      setFriendLogs(byFriend)
       setMyLogs(a)
-      setTheirLogs(b)
+      setTheirLogs(other ? byFriend[other.id] ?? [] : [])
       setTasks(t)
       setChallenges(c)
       if (!other) {
@@ -130,6 +177,25 @@ export default function Us() {
     }
   }, [user, logFrom, today])
 
+  function pickFriend(person: Profile) {
+    setPartner(person)
+    setTheirLogs(friendLogs[person.id] ?? [])
+    try {
+      window.localStorage.setItem('habit:friend', person.id)
+    } catch {
+      /* private mode */
+    }
+  }
+
+  async function dropInvite(code: string) {
+    setInvites((prev) => prev.filter((row) => row.code !== code))
+    try {
+      await revokeInvite(code)
+    } catch {
+      setInvites(await fetchInvites().catch(() => []))
+    }
+  }
+
   async function makeInvite() {
     setInviteBusy(true)
     setInviteError(null)
@@ -137,6 +203,7 @@ export default function Us() {
     try {
       const code = await createInvite()
       setLink(buildLink(code))
+      setInvites(await fetchInvites().catch(() => []))
     } catch (err) {
       setInviteError(err instanceof Error ? err.message : 'مش قادر أعمل لينك')
       setInviteDetail(err instanceof Error ? (err as Error & { detail?: string }).detail ?? null : null)
@@ -154,11 +221,13 @@ export default function Us() {
         opponentId: partner.id,
         metric: newMetric,
         days: newDays,
+        target: targetValue(newMetric, newTarget),
         startsOn: today,
         endsOn: addDays(today, newDays - 1),
       })
       setChallenges(await fetchChallenges())
       setNewOpen(false)
+      setNewTarget('')
     } catch (err) {
       setChallengeError(err instanceof Error ? err.message : 'مش قادر أبعت التحدي')
     } finally {
@@ -267,6 +336,79 @@ export default function Us() {
           {prettyDate(today)} · {period === 'week' ? 'الأسبوع ده' : monthLabel(today)}
         </p>
       </header>
+
+      {friends.length > 0 ? (
+        <div className="mb-5 flex items-center gap-1.5 overflow-x-auto px-1 pb-1">
+          {friends.map((person) => (
+            <button
+              key={person.id}
+              type="button"
+              onClick={() => pickFriend(person)}
+              className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] transition-colors ${
+                partner?.id === person.id
+                  ? 'border-gold/40 bg-gold/10 text-gold'
+                  : 'border-line text-muted'
+              }`}
+            >
+              {person.display_name?.trim() || 'صاحب'}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => void makeInvite()}
+            disabled={inviteBusy}
+            className="shrink-0 rounded-full border border-dashed border-line px-3 py-1.5 text-[11px] text-muted disabled:opacity-40"
+          >
+            + صاحب جديد
+          </button>
+        </div>
+      ) : null}
+
+      {link ? (
+        <div className="mb-5">
+          <InviteCard
+            link={link}
+            busy={inviteBusy}
+            error={inviteError}
+            detail={inviteDetail}
+            onCreate={() => void makeInvite()}
+          />
+        </div>
+      ) : null}
+
+      {invites.length > 0 ? (
+        <Section title="لينكات الأصحاب">
+          <Card className="px-4 py-1">
+            {invites.map((row) => {
+              const pending = !row.used_at
+              return (
+                <div
+                  key={row.code}
+                  className="flex items-center justify-between gap-3 border-b border-line/60 py-2.5 last:border-0"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-[12px] text-cream">{row.code}</p>
+                    <p className="mt-0.5 text-[9.5px] text-muted/70">
+                      {pending ? 'لسه محدش دخل منه' : 'اتستخدم — الشخص بقى من أصحابك'}
+                    </p>
+                  </div>
+                  {pending ? (
+                    <button
+                      type="button"
+                      onClick={() => void dropInvite(row.code)}
+                      className="shrink-0 rounded-full border border-line px-3 py-1.5 text-[10px] text-muted"
+                    >
+                      إلغاء
+                    </button>
+                  ) : (
+                    <span className="shrink-0 text-[9.5px] text-mint">تم</span>
+                  )}
+                </div>
+              )
+            })}
+          </Card>
+        </Section>
+      ) : null}
 
       <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-x-10">
         <div className="lg:col-span-2 lg:max-w-[820px]">
@@ -415,6 +557,27 @@ export default function Us() {
                     ))}
                   </div>
                 </div>
+                {friends.length > 1 ? (
+                  <div>
+                    <p className="mb-1.5 text-[10.5px] text-muted">هتتحدى مين</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {friends.map((person) => (
+                        <button
+                          key={person.id}
+                          type="button"
+                          onClick={() => pickFriend(person)}
+                          className={`rounded-full border px-3 py-1.5 text-[11px] ${
+                            partner?.id === person.id
+                              ? 'border-gold/40 bg-gold/10 text-gold'
+                              : 'border-line text-muted'
+                          }`}
+                        >
+                          {person.display_name?.trim() || 'صاحب'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
                 <div>
                   <p className="mb-1.5 text-[10.5px] text-muted">لمدة</p>
                   <div className="flex gap-1.5">
@@ -431,6 +594,21 @@ export default function Us() {
                       </button>
                     ))}
                   </div>
+                </div>
+                <div>
+                  <p className="mb-1.5 text-[10.5px] text-muted">
+                    الهدف ({TARGET_UNITS[newMetric].unit})
+                  </p>
+                  <input
+                    inputMode="numeric"
+                    value={newTarget}
+                    onChange={(event) => setNewTarget(event.target.value)}
+                    placeholder={newMetric === 'study' ? '٥' : '٣٠'}
+                    className="w-full rounded-2xl border border-line bg-transparent px-3 py-2 text-[12px] text-cream outline-none placeholder:text-muted/40"
+                  />
+                  <p className="mt-1 text-[9.5px] text-muted/70">
+                    إنت اللي بتحدد الشروط، والتاني بيقبل أو يرفض بس.
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -451,7 +629,11 @@ export default function Us() {
                   {theirName} بيتحداك في <span className="text-gold">{metricLabel(challenge.metric)}</span> لمدة{' '}
                   {ar(challenge.days)} أيام
                 </p>
-                <p className="mt-1 text-[10px] text-muted">لو قبلت، النتيجة بتبدأ من النهارده.</p>
+                <p className="mt-1 text-[10px] leading-5 text-muted">
+                  الهدف {challenge.target ? targetText(challenge) : 'مفتوح'} في {ar(challenge.days)} أيام · من{' '}
+                  {prettyDate(challenge.starts_on)} لـ{prettyDate(challenge.ends_on)}
+                </p>
+                <p className="mt-1 text-[10px] text-muted/70">الشروط دي نهائية، تقدر بس تقبل أو ترفض.</p>
                 <div className="mt-2.5 flex gap-2">
                   <button
                     type="button"

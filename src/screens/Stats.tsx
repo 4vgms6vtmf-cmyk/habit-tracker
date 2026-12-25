@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../lib/auth'
-import { fetchLogs, fetchProfiles, fetchTasks } from '../lib/db'
+import { fetchFriends, fetchLogs, fetchTasks } from '../lib/db'
 import type { DailyLog, Profile, Task } from '../lib/types'
 import { PRAYERS } from '../lib/types'
 import {
@@ -95,6 +95,7 @@ export default function Stats() {
   const [partnerLogs, setPartnerLogs] = useState<DailyLog[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [partner, setPartner] = useState<Profile | null>(null)
+  const [friends, setFriends] = useState<Profile[]>([])
   const [period, setPeriod] = useState<'week' | 'month'>('week')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -104,14 +105,21 @@ export default function Stats() {
     let alive = true
     Promise.all([
       fetchLogs(user.id, addDays(today, -180), today),
-      fetchProfiles(),
+      fetchFriends(user.id).catch(() => [] as Profile[]),
       fetchTasks().catch(() => [] as Task[]),
     ])
-      .then(async ([myLogs, profiles, allTasks]) => {
+      .then(async ([myLogs, list, allTasks]) => {
         if (!alive) return
         setLogs(myLogs)
         setTasks(allTasks)
-        const other = profiles.find((p) => p.id !== user.id) ?? null
+        setFriends(list)
+        let stored: string | null = null
+        try {
+          stored = window.localStorage.getItem('habit:friend')
+        } catch {
+          stored = null
+        }
+        const other = list.find((p) => p.id === stored) ?? list[0] ?? null
         setPartner(other)
         if (other) {
           const theirs = await fetchLogs(other.id, addDays(today, -180), today)
@@ -130,6 +138,18 @@ export default function Stats() {
   }, [user, today])
 
   const map = useMemo(() => toMap(logs), [logs])
+  async function pickFriend(person: Profile) {
+    setPartner(person)
+    setPartnerLogs([])
+    try {
+      window.localStorage.setItem('habit:friend', person.id)
+    } catch {
+      /* private mode */
+    }
+    const theirs = await fetchLogs(person.id, addDays(today, -180), today).catch(() => [] as DailyLog[])
+    setPartnerLogs(theirs)
+  }
+
   const theirMap = useMemo(() => toMap(partnerLogs), [partnerLogs])
 
   const { current, best } = useMemo(() => streaks(map, today), [map, today])
@@ -397,6 +417,24 @@ export default function Stats() {
         {partner ? (
           <Section title={`أنا و${theirName}`} className="lg:col-start-2">
             <Card className="px-4 py-4">
+              {friends.length > 1 ? (
+                <div className="mb-3 flex flex-wrap gap-1.5">
+                  {friends.map((person) => (
+                    <button
+                      key={person.id}
+                      type="button"
+                      onClick={() => void pickFriend(person)}
+                      className={`rounded-full border px-3 py-1.5 text-[11px] ${
+                        partner?.id === person.id
+                          ? 'border-gold/40 bg-gold/10 text-gold'
+                          : 'border-line text-muted'
+                      }`}
+                    >
+                      {person.display_name?.trim() || 'صاحب'}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
               <Segmented
                 className="mb-3 lg:max-w-[260px]"
                 label="الفترة"

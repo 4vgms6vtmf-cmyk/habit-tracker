@@ -316,20 +316,29 @@ export async function createChallenge(input: {
   opponentId: string
   metric: Challenge['metric']
   days: number
+  target: number
   startsOn: string
   endsOn: string
 }): Promise<void> {
   const { data: auth } = await client().auth.getUser()
   const me = auth.user
   if (!me) throw new Error('مش مسجل دخول')
-  const { error } = await client().from('challenges').insert({
+  const payload = {
     created_by: me.id,
     opponent_id: input.opponentId,
     metric: input.metric,
     days: input.days,
+    target: input.target,
     starts_on: input.startsOn,
     ends_on: input.endsOn,
-  })
+  }
+  let { error } = await client().from('challenges').insert(payload)
+  if (error && isMissingColumn(error, 'target')) {
+    // 005 has not been run yet: the challenge still works, without a target
+    const { target: _target, ...rest } = payload
+    const retry = await client().from('challenges').insert(rest)
+    error = retry.error
+  }
   if (error) throw dbError(error, { fallback: 'مش قادر أبعت التحدي', sql: 4 })
 }
 
