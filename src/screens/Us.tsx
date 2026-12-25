@@ -630,8 +630,8 @@ export default function Us() {
                   {ar(challenge.days)} أيام
                 </p>
                 <p className="mt-1 text-[10px] leading-5 text-muted">
-                  الهدف {challenge.target ? targetText(challenge) : 'مفتوح'} في {ar(challenge.days)} أيام · من{' '}
-                  {prettyDate(challenge.starts_on)} لـ{prettyDate(challenge.ends_on)}
+                  {challenge.target ? `الهدف ${targetText(challenge)} · ` : ''}
+                  من {prettyDate(challenge.starts_on)} لـ{prettyDate(challenge.ends_on)}
                 </p>
                 <p className="mt-1 text-[10px] text-muted/70">الشروط دي نهائية، تقدر بس تقبل أو ترفض.</p>
                 <div className="mt-2.5 flex gap-2">
