@@ -1,5 +1,5 @@
 import { supabase } from './supabase'
-import type { Counter, CounterValue, DailyLog, Profile, Task } from './types'
+import type { Challenge, Counter, CounterValue, DailyLog, Profile, Task } from './types'
 import { inviteError, withDetail } from './errors'
 
 function client() {
@@ -217,5 +217,57 @@ export async function setCounterValue(
       { counter_id: counterId, user_id: userId, log_date: date, value, updated_at: new Date().toISOString() },
       { onConflict: 'counter_id,log_date' },
     )
+  if (error) throw error
+}
+
+/* ---------------- challenges ---------------- */
+
+export async function fetchChallenges(): Promise<Challenge[]> {
+  const { data, error } = await client()
+    .from('challenges')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(40)
+  if (error) {
+    if (missing(error)) return []
+    throw error
+  }
+  return (data ?? []) as Challenge[]
+}
+
+export async function createChallenge(input: {
+  opponentId: string
+  metric: Challenge['metric']
+  days: number
+  startsOn: string
+  endsOn: string
+}): Promise<void> {
+  const { data: auth } = await client().auth.getUser()
+  const me = auth.user
+  if (!me) throw new Error('مش مسجل دخول')
+  const { error } = await client().from('challenges').insert({
+    created_by: me.id,
+    opponent_id: input.opponentId,
+    metric: input.metric,
+    days: input.days,
+    starts_on: input.startsOn,
+    ends_on: input.endsOn,
+  })
+  if (error) {
+    if (missing(error)) throw new Error('لازم تشغّل migration 004 الأول')
+    throw error
+  }
+}
+
+export async function respondChallenge(id: string, accept: boolean): Promise<void> {
+  const { error } = await client()
+    .from('challenges')
+    .update({ status: accept ? 'active' : 'declined', accepted_at: new Date().toISOString() })
+    .eq('id', id)
+  if (error) throw error
+}
+
+export async function deleteChallenge(id: string): Promise<void> {
+  const { error } = await client().from('challenges').delete().eq('id', id)
   if (error) throw error
 }

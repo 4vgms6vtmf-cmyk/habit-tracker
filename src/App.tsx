@@ -3,7 +3,7 @@ import NavBar from './components/NavBar'
 import Today from './screens/Today'
 import Tasks from './screens/Tasks'
 import Us from './screens/Us'
-import History from './screens/History'
+import Stats from './screens/Stats'
 import Settings from './screens/Settings'
 import Login from './screens/Login'
 import Join from './screens/Join'
@@ -46,7 +46,7 @@ export default function App() {
         <Route path="/" element={<Today />} />
         <Route path="/tasks" element={<Tasks />} />
         <Route path="/us" element={<Us />} />
-        <Route path="/history" element={<History />} />
+        <Route path="/history" element={<Stats />} />
         <Route path="/settings" element={<Settings />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

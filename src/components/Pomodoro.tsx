@@ -70,17 +70,7 @@ function clock(ms: number): string {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
-export default function Pomodoro({
-  studyMinutes,
-  playMinutes,
-  onCredit,
-  onAdjust,
-}: {
-  studyMinutes: number
-  playMinutes: number
-  onCredit: (kind: Kind, minutes: number) => void
-  onAdjust: (kind: Kind, delta: number) => void
-}) {
+export default function Pomodoro({ onCredit }: { onCredit: (kind: Kind, minutes: number) => void }) {
   const [settings, setSettings] = useState<PomodoroSettings>(() => loadSettings())
   const [state, setState] = useState<SavedState>(() => restore(loadSettings()))
   const [tick, setTick] = useState(() => Date.now())
@@ -171,7 +161,6 @@ export default function Pomodoro({
     update({ ...fresh(kind, settings), round: state.round })
   }
 
-  const totalMinutes = state.kind === 'study' ? studyMinutes : playMinutes
   const radius = 54
   const circumference = 2 * Math.PI * radius
   const ringColor = state.phase === 'focus' ? '#E9A84A' : '#7CC0A0'
@@ -259,29 +248,6 @@ export default function Pomodoro({
 
       <p className="mt-2 text-center text-[10px] text-muted/80">{note ?? subtitle}</p>
 
-      <div className="mt-3 flex items-center justify-between rounded-2xl border border-line bg-white/[0.02] px-3 py-2">
-        <span className="text-[11px] text-muted">
-          النهارده · {kindLabel} <span className="tabular text-cream">{totalMinutes}</span> دقيقة
-        </span>
-        <span className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => onAdjust(state.kind, -5)}
-            aria-label="ناقص ٥ دقايق"
-            className="flex h-7 w-7 items-center justify-center rounded-full border border-line text-muted"
-          >
-            −
-          </button>
-          <button
-            type="button"
-            onClick={() => onAdjust(state.kind, 5)}
-            aria-label="زيد ٥ دقايق"
-            className="flex h-7 w-7 items-center justify-center rounded-full border border-line text-muted"
-          >
-            +
-          </button>
-        </span>
-      </div>
     </div>
   )
 }

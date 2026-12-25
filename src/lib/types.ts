@@ -90,3 +90,16 @@ export type CounterValue = {
   log_date: string
   value: number
 }
+
+export type Challenge = {
+  id: string
+  created_by: string
+  opponent_id: string
+  metric: 'study' | 'quran' | 'gym' | 'prayers'
+  days: number
+  starts_on: string
+  ends_on: string
+  status: 'pending' | 'active' | 'declined'
+  created_at: string
+  accepted_at: string | null
+}

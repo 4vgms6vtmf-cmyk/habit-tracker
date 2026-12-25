@@ -24,6 +24,7 @@ export default function Tasks() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [composerOpen, setComposerOpen] = useState(false)
 
   useEffect(() => {
     if (!user) return
@@ -75,6 +76,7 @@ export default function Tasks() {
       setTitle('')
       setDue('')
       setIsPrivate(false)
+      setComposerOpen(false)
       setTasks(await fetchTasks())
     } catch (err) {
       setError(err instanceof Error ? err.message : 'مش قادر أضيف المهمة')
@@ -112,6 +114,18 @@ export default function Tasks() {
 
       <div className="lg:grid lg:grid-cols-[minmax(0,400px)_minmax(0,1fr)] lg:items-start lg:gap-x-10">
       <div className="lg:sticky lg:top-8">
+      {!composerOpen ? (
+        <button
+          type="button"
+          onClick={() => setComposerOpen(true)}
+          className="mb-6 flex w-full items-center gap-3 rounded-[26px] border border-dashed border-line px-4 py-3.5 text-[13px] text-muted transition-colors active:bg-white/[0.02] lg:mb-0"
+        >
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gold/12 text-gold">
+            <Icon name="plus" className="h-3.5 w-3.5" strokeWidth={2.4} />
+          </span>
+          مهمة جديدة…
+        </button>
+      ) : (
       <Card className="mb-6 p-4 lg:mb-0">
         <input
           type="text"
@@ -188,7 +202,16 @@ export default function Tasks() {
           </span>
           <span className={`h-1.5 w-1.5 rounded-full ${isPrivate ? 'bg-gold' : 'bg-white/15'}`} />
         </button>
+
+        <button
+          type="button"
+          onClick={() => setComposerOpen(false)}
+          className="mt-1 w-full rounded-full py-2 text-[11px] text-muted/80"
+        >
+          إلغاء
+        </button>
       </Card>
+      )}
 
       {error ? <p className="mb-4 px-1 text-[12px] text-rose">{error}</p> : null}
       </div>
@@ -196,7 +219,12 @@ export default function Tasks() {
       <div>
       <Section title="النهارده">
         {todayOpen.length === 0 ? (
-          <p className="px-1 text-[12px] text-muted">مفيش حاجة مفتوحة النهارده.</p>
+          <div className="rounded-[26px] border border-dashed border-line px-5 py-7 text-center">
+            <p className="text-[13px] text-cream">مفيش مهام لسه</p>
+            <p className="mt-1.5 text-[11px] leading-6 text-muted">
+              ابدأ بحاجة صغيرة، زي «اقرأ ١٠ صفحات» أو «مكالمة لأمك».
+            </p>
+          </div>
         ) : (
           <Card className="px-4 py-1">
             {todayOpen.map((task) => (
@@ -204,7 +232,8 @@ export default function Tasks() {
                 key={task.id}
                 title={task.title}
                 done={false}
-                meta={[labelFor(task), task.due_date ? formatDue(task.due_date, today) : '', task.is_private ? 'خاصة' : ''].filter(Boolean)}
+                meta={[labelFor(task), task.due_date ? formatDue(task.due_date, today) : ''].filter(Boolean)}
+                isPrivate={task.is_private}
                 overdue={Boolean(task.due_date && task.due_date < today)}
                 onToggle={() => void toggle(task)}
                 onDelete={() => void remove(task)}
@@ -222,7 +251,8 @@ export default function Tasks() {
                 key={task.id}
                 title={task.title}
                 done={false}
-                meta={[labelFor(task), task.due_date ? formatDue(task.due_date, today) : '', task.is_private ? 'خاصة' : ''].filter(Boolean)}
+                meta={[labelFor(task), task.due_date ? formatDue(task.due_date, today) : ''].filter(Boolean)}
+                isPrivate={task.is_private}
                 onToggle={() => void toggle(task)}
                 onDelete={() => void remove(task)}
               />

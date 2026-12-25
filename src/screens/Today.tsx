@@ -183,19 +183,6 @@ export default function Today() {
     [patch],
   )
 
-  const adjust = useCallback(
-    (kind: 'study' | 'play', delta: number) => {
-      const current = logRef.current
-      if (!current) return
-      patch(
-        kind === 'study'
-          ? { study_minutes: Math.max(0, (current.study_minutes ?? 0) + delta) }
-          : { play_minutes: Math.max(0, (current.play_minutes ?? 0) + delta) },
-      )
-    },
-    [patch],
-  )
-
   useEffect(() => {
     const current = logRef.current
     const pending = pendingCredit.current
@@ -390,6 +377,7 @@ export default function Today() {
                   task.due_date ? formatDue(task.due_date, today) : '',
                 ].filter(Boolean)}
                 overdue={Boolean(task.due_date && task.due_date < today)}
+                isPrivate={task.is_private}
                 onToggle={() => void complete(task)}
                 onDelete={() => void complete(task)}
                 showDelete={false}
@@ -460,12 +448,7 @@ export default function Today() {
       </Section>
 
       <Section title="الوقت">
-        <Pomodoro
-          studyMinutes={log?.study_minutes ?? 0}
-          playMinutes={log?.play_minutes ?? 0}
-          onCredit={credit}
-          onAdjust={adjust}
-        />
+        <Pomodoro onCredit={credit} />
       </Section>
 
       {counters.length > 0 ? (

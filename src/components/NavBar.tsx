@@ -6,7 +6,7 @@ const TABS: { to: string; label: string; icon: IconName }[] = [
   { to: '/', label: 'النهارده', icon: 'sun' },
   { to: '/tasks', label: 'المهام', icon: 'tasks' },
   { to: '/us', label: 'إحنا', icon: 'users' },
-  { to: '/history', label: 'التاريخ', icon: 'chart' },
+  { to: '/history', label: 'الأرقام', icon: 'chart' },
   { to: '/settings', label: 'الإعدادات', icon: 'sliders' },
 ]
 
