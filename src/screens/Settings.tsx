@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useAuth } from '../lib/auth'
+import { loadSettings, saveSettings, type PomodoroSettings } from '../lib/pomodoro'
 import { createCounter, deleteCounter, fetchCounters, fetchProfiles, updateProfile } from '../lib/db'
 import type { Counter, Profile } from '../lib/types'
 import Card from '../components/Card'
@@ -26,6 +27,8 @@ export default function Settings() {
   const [newLabel, setNewLabel] = useState('')
   const [newUnit, setNewUnit] = useState('')
   const [counterBusy, setCounterBusy] = useState(false)
+  const [pomo, setPomo] = useState<PomodoroSettings>(() => loadSettings())
+  const [pomoSaved, setPomoSaved] = useState(false)
   const [counterError, setCounterError] = useState<string | null>(null)
   const [placeQuery, setPlaceQuery] = useState('')
   const [places, setPlaces] = useState<
@@ -476,6 +479,59 @@ export default function Settings() {
                 عايز تضيفه على الشاشة الرئيسية؟ من سفاري: زر المشاركة ← «إضافة إلى الشاشة الرئيسية».
                 كده بيفتح زي تطبيق، والإشعارات بتشتغل أحسن.
               </p>
+            </Card>
+          </Section>
+
+          <Section title="المؤقت">
+            <Card className="space-y-3 p-4">
+              <p className="text-[10.5px] leading-5 text-muted">
+                بومودورو: جلسة تركيز وبعدها بريك. الدقايق اللي بتخلصها بتتحسب لوحدها في مذاكرة أو لعب.
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                {(
+                  [
+                    ['work', 'تركيز (دقيقة)'],
+                    ['break', 'بريك (دقيقة)'],
+                    ['longBreak', 'بريك طويل (دقيقة)'],
+                    ['longEvery', 'كل كام جلسة'],
+                  ] as [keyof PomodoroSettings, string][]
+                ).map(([key, label]) => (
+                  <label key={key} className="block">
+                    <span className="mb-1.5 block text-[10.5px] text-muted">{label}</span>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={180}
+                      value={pomo[key] as number}
+                      onChange={(e) => {
+                        const value = Number(e.target.value)
+                        setPomo((prev) => ({ ...prev, [key]: Number.isFinite(value) ? value : prev[key] }))
+                        setPomoSaved(false)
+                      }}
+                      className="field tabular text-center"
+                    />
+                  </label>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const next: PomodoroSettings = {
+                    work: Math.min(180, Math.max(1, Math.round(pomo.work) || 25)),
+                    break: Math.min(60, Math.max(1, Math.round(pomo.break) || 5)),
+                    longBreak: Math.min(120, Math.max(1, Math.round(pomo.longBreak) || 15)),
+                    longEvery: Math.min(12, Math.max(1, Math.round(pomo.longEvery) || 4)),
+                    sound: pomo.sound,
+                  }
+                  setPomo(next)
+                  saveSettings(next)
+                  setPomoSaved(true)
+                }}
+                className="w-full rounded-full border border-gold/40 bg-gold/[0.08] py-2.5 text-[12px] text-gold"
+              >
+                {pomoSaved ? 'اتحفظ ✓' : 'حفظ إعدادات المؤقت'}
+              </button>
             </Card>
           </Section>
 

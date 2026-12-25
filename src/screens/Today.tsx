@@ -17,6 +17,7 @@ import type { Counter, DailyLog, PrayerKey, Profile, Task } from '../lib/types'
 import { DEFAULT_TZ, addDays, ar, formatDue, minutesInZone, prettyDate, todayStr } from '../lib/date'
 import { getTimings, nextPrayer, prayerSlots } from '../lib/prayerTimes'
 import { ADHAN_STORAGE_KEY, ADHAN_URL } from '../lib/audio'
+import Pomodoro from '../components/Pomodoro'
 import QuranPlayer from '../components/QuranPlayer'
 import type { DayTimings } from '../lib/prayerTimes'
 import Card from '../components/Card'
@@ -52,6 +53,7 @@ export default function Today() {
   const [loadError, setLoadError] = useState<string | null>(null)
 
   const logRef = useRef<DailyLog | null>(null)
+  const pendingCredit = useRef<{ study: number; play: number }>({ study: 0, play: 0 })
   const saveTimer = useRef<number | null>(null)
   const pending = useRef<DailyLog | null>(null)
 
@@ -163,6 +165,47 @@ export default function Today() {
   useEffect(() => {
     setAdhanOn(window.localStorage.getItem(ADHAN_STORAGE_KEY) === '1')
   }, [])
+
+  // minutes finished while the day was still loading are queued, not dropped
+  const credit = useCallback(
+    (kind: 'study' | 'play', minutes: number) => {
+      const current = logRef.current
+      if (!current) {
+        pendingCredit.current[kind] += minutes
+        return
+      }
+      patch(
+        kind === 'study'
+          ? { study_minutes: (current.study_minutes ?? 0) + minutes }
+          : { play_minutes: (current.play_minutes ?? 0) + minutes },
+      )
+    },
+    [patch],
+  )
+
+  const adjust = useCallback(
+    (kind: 'study' | 'play', delta: number) => {
+      const current = logRef.current
+      if (!current) return
+      patch(
+        kind === 'study'
+          ? { study_minutes: Math.max(0, (current.study_minutes ?? 0) + delta) }
+          : { play_minutes: Math.max(0, (current.play_minutes ?? 0) + delta) },
+      )
+    },
+    [patch],
+  )
+
+  useEffect(() => {
+    const current = logRef.current
+    const pending = pendingCredit.current
+    if (!current || (pending.study === 0 && pending.play === 0)) return
+    pendingCredit.current = { study: 0, play: 0 }
+    patch({
+      study_minutes: (current.study_minutes ?? 0) + pending.study,
+      play_minutes: (current.play_minutes ?? 0) + pending.play,
+    })
+  }, [log, patch])
 
   // the adhan fires only while a tab is open; a closed app needs server push
   useEffect(() => {
@@ -417,30 +460,12 @@ export default function Today() {
       </Section>
 
       <Section title="الوقت">
-        <div className="flex gap-2.5">
-          <div className="flex-1">
-            <NumberTile
-              label="مذاكرة"
-              icon="study"
-              value={log?.study_minutes ?? 0}
-              step={15}
-              max={1440}
-              unit="دقيقة"
-              onChange={(v) => patch({ study_minutes: v })}
-            />
-          </div>
-          <div className="flex-1">
-            <NumberTile
-              label="لعب"
-              icon="play"
-              value={log?.play_minutes ?? 0}
-              step={15}
-              max={1440}
-              unit="دقيقة"
-              onChange={(v) => patch({ play_minutes: v })}
-            />
-          </div>
-        </div>
+        <Pomodoro
+          studyMinutes={log?.study_minutes ?? 0}
+          playMinutes={log?.play_minutes ?? 0}
+          onCredit={credit}
+          onAdjust={adjust}
+        />
       </Section>
 
       {counters.length > 0 ? (
